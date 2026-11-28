@@ -2800,6 +2800,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const VALID_RATINGS = new Set(RATINGS.map(({ key }) => key));
   const VALID_WEAR_SLOTS = new Set([...PART_LABELS.keys(), ...RESERVED_WEAR_SLOTS]);
   const OUTFIT_MANAGER_ACCESSORY_SLOTS = new Map([['鞋子', 'shoes'], ['发型', 'head']]);
+  const OUTFIT_MANAGER_IMAGE_PREFIX = '/api/plugins/outfit-manager/images/';
   const ADDON_CATEGORIES = new Map([
     ['tops', ['上装', 'top']], ['bottoms', ['下装', 'bottom']], ['dresses', ['连衣裙', 'dress']],
     ['coats', ['外套', 'outer']], ['underwear', ['内衣', 'inner']], ['socks', ['袜子', 'socks']],
@@ -2961,6 +2962,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
         throw Error('Outfit Manager 文件的穿搭、单品或当前穿搭列表格式错误。');
       }
       const activeOutfits = new Set(activeIds);
+      const assets = isBackupObject(source._assets) ? source._assets : {};
       data.items = outfits.concat(accessories);
       /**
        * 保留穿搭与单品的分类和原图，将来源启用状态留在附加数据中。
@@ -2977,9 +2979,19 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
         if (typeof subCategory !== 'string' || typeof sceneTag !== 'string') {
           throw Error('子分类和场景标签必须是文本。');
         }
+        let frontImg = imageData;
+        if (typeof imageData === 'string' && imageData.startsWith(OUTFIT_MANAGER_IMAGE_PREFIX)) {
+          // 服务端导出只在记录中留路径，原图按路径后缀存进同一份 JSON。
+          const fileName = imageData.slice(OUTFIT_MANAGER_IMAGE_PREFIX.length);
+          if (!fileName || !Object.hasOwn(assets, fileName)) {
+            throw Error(`「${item.title}」缺少内嵌图片资源：${fileName || imageData}。`);
+          }
+          frontImg = assets[fileName];
+          if (typeof frontImg !== 'string' || !frontImg) throw Error(`内嵌图片资源无效：${fileName}。`);
+        }
         const wearSlot = isOutfit ? 'dress' : OUTFIT_MANAGER_ACCESSORY_SLOTS.get(category) ?? 'accessory';
         const tags = [...new Set([subCategory, sceneTag].filter(tag => tag.trim()))];
-        return { ...item, owner: 'User', category, wearSlot, tags, frontImg: imageData, extra: { outfitManager: {
+        return { ...item, owner: 'User', category, wearSlot, tags, frontImg, extra: { outfitManager: {
           kind, createdAt, kits, activeKitId, active: isOutfit && activeOutfits.has(record.id),
         } } };
       };
@@ -4361,6 +4373,25 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 
 /* 右栏属性面板 */
 .insp{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--z950)}
+#galleryInspector{position:relative;min-width:0}
+.gallery-inspector-content{display:flex;flex:1;flex-direction:column;min-height:0}
+.insp-toggle.icon-btn{display:none}
+.insp-toggle-label{display:none}
+/* 折叠只占用桌面画廊的第三列，窄屏仍通过原有详情视图显示表单。 */
+@media (width > 960px){
+  #wsGallery:has(#inspToggle[aria-expanded="false"]){grid-template-columns:280px minmax(0,1fr) 44px}
+  .insp-toggle.icon-btn{position:absolute;z-index:1;inset-block-start:7px;inset-inline-end:10px;display:grid}
+  .insp-toggle[aria-expanded="true"] svg{rotate:180deg}
+  .insp-toggle[aria-expanded="false"]{inset-inline-end:3px;width:36px;height:auto;gap:9px;padding:7px 0}
+  .insp-toggle[aria-expanded="false"] .insp-toggle-label{display:block;writing-mode:vertical-rl;font-size:12px;white-space:nowrap}
+  .insp-toggle[aria-expanded="false"] + .gallery-inspector-content{display:none}
+  #galleryInspector .insp-h{padding-inline-end:46px}
+  #galleryInspector :is(.insp-h-l,.insp-h-r){white-space:nowrap}
+  #galleryInspector .insp-h-l{min-width:0}
+  #galleryInspector .insp-h-r{flex:none}
+  #inspId{display:block;overflow:hidden;text-overflow:ellipsis}
+  #inspEmpty{padding:14px 46px 14px 16px}
+}
 .insp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;height:46px;padding:0 16px;border-bottom:1px solid var(--line);flex:none}
 .insp-h-l,.insp-h-r,.insp-f-r{display:flex;align-items:center;gap:8px}
 .insp-h .back{display:none}
@@ -5057,65 +5088,71 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
       <!-- 4. 右栏：属性面板 -->
       <aside class="insp" id="galleryInspector" hidden>
-        <div class="insp-pane" id="inspEmpty" aria-live="polite"><p class="gallery-empty">请选择一件服饰。</p></div>
-        <div class="insp-h">
-          <div class="insp-h-l">
-            <button class="icon-btn back" data-ui="close-detail" aria-label="返回单品画廊">${icon('back', 16)}</button>
-            <span class="dim" style="font-size:12px;font-weight:600">服饰属性面板</span>
-            <span class="badge" id="inspId"></span>
-          </div>
-          <div class="insp-h-r"><span id="inspUnsaved" class="dim" role="status">已保存</span><button type="button" id="inspFavorite" class="icon-btn sm fav-top-btn" data-ui="insp-favorite" aria-label="收藏当前服饰" aria-pressed="false">${icon('star', 15)}</button></div>
-        </div>
-
-        <div class="insp-b">
-          <div class="insp-tabs" role="tablist">
-            ${tabsTpl(INSPECTOR_TABS, 'insp-tab', 'insp-tab')}
-          </div>
-
-          <!-- Tab 1：1. 基础属性 -->
-          <div class="insp-pane" id="inspPaneBasic">
-            ${dualMediaTpl()}
-            ${fieldTpl('服饰标题', '<input class="inp" id="inspTitle" required>', '必填', 'inspTitle')}
-            ${ownerCatSelectTpl('inspOwner', 'inspCat')}
-            ${wearSlotFieldTpl('inspWearSlot', '部位分类')}
-            ${fieldTpl('尺度分级', `${ratingPickerTpl('inspRatingPicker')}<span class="dim" id="inspUnknownRating"></span>`)}
-            ${tagEditorTpl('特征标签', 'tagInput')}
-            ${fieldTpl('服饰细节描述', '<textarea class="inp" id="inspDesc" rows="3"></textarea>', '', 'inspDesc')}
+        <button type="button" class="icon-btn insp-toggle" id="inspToggle" data-ui="toggle-inspector"
+                aria-label="服饰属性面板" aria-expanded="true" aria-controls="inspContent">
+          ${icon('back', 16)}<span class="insp-toggle-label" aria-hidden="true">服饰属性面板</span>
+        </button>
+        <div class="gallery-inspector-content" id="inspContent">
+          <div class="insp-pane" id="inspEmpty" aria-live="polite"><p class="gallery-empty">请选择一件服饰。</p></div>
+          <div class="insp-h">
+            <div class="insp-h-l">
+              <button class="icon-btn back" data-ui="close-detail" aria-label="返回单品画廊">${icon('back', 16)}</button>
+              <span class="dim" style="font-size:12px;font-weight:600">服饰属性面板</span>
+              <span class="badge" id="inspId"></span>
+            </div>
+            <div class="insp-h-r"><span id="inspUnsaved" class="dim" role="status">已保存</span><button type="button" id="inspFavorite" class="icon-btn sm fav-top-btn" data-ui="insp-favorite" aria-label="收藏当前服饰" aria-pressed="false">${icon('star', 15)}</button></div>
           </div>
 
-          <!-- Tab 2：2. AI 视觉工坊 -->
-          <div class="insp-pane" id="inspPaneAI" hidden>
-            ${visionWorkshopTpl('insp')}
-          </div>
-
-          <!-- Tab 3：3. 世界书绑定 -->
-          <div class="insp-pane" id="inspPaneWorld" hidden>
-            <div class="cfg-card">
-              ${cfgRowTpl(
-                '启用世界书专属绑定',
-                '开启后按指定世界书和人物筛选候选服饰。',
-                '<button class="sw" type="button" id="inspWbSw" data-ui="toggle-wb-enable" role="switch" aria-checked="false" aria-label="启用世界书专属绑定"></button>'
-              )}
+          <div class="insp-b">
+            <div class="insp-tabs" role="tablist">
+              ${tabsTpl(INSPECTOR_TABS, 'insp-tab', 'insp-tab')}
             </div>
 
-            <fieldset class="cfg-card wb-binding-fields" id="inspWbFields" disabled>
-              <legend class="sr-only">专属绑定条件</legend>
-              <div class="form-group">
-                <label class="lbl" for="inspWorldbook">${icon('book', 13)} 绑定专属世界书</label>
-                <select class="inp" id="inspWorldbook">
-                  <option value="" selected>未绑定世界书</option>
-                </select>
+            <!-- Tab 1：1. 基础属性 -->
+            <div class="insp-pane" id="inspPaneBasic">
+              ${dualMediaTpl()}
+              ${fieldTpl('服饰标题', '<input class="inp" id="inspTitle" required>', '必填', 'inspTitle')}
+              ${ownerCatSelectTpl('inspOwner', 'inspCat')}
+              ${wearSlotFieldTpl('inspWearSlot', '部位分类')}
+              ${fieldTpl('尺度分级', `${ratingPickerTpl('inspRatingPicker')}<span class="dim" id="inspUnknownRating"></span>`)}
+              ${tagEditorTpl('特征标签', 'tagInput')}
+              ${fieldTpl('服饰细节描述', '<textarea class="inp" id="inspDesc" rows="3"></textarea>', '', 'inspDesc')}
+            </div>
+
+            <!-- Tab 2：2. AI 视觉工坊 -->
+            <div class="insp-pane" id="inspPaneAI" hidden>
+              ${visionWorkshopTpl('insp')}
+            </div>
+
+            <!-- Tab 3：3. 世界书绑定 -->
+            <div class="insp-pane" id="inspPaneWorld" hidden>
+              <div class="cfg-card">
+                ${cfgRowTpl(
+                  '启用世界书专属绑定',
+                  '开启后按指定世界书和人物筛选候选服饰。',
+                  '<button class="sw" type="button" id="inspWbSw" data-ui="toggle-wb-enable" role="switch" aria-checked="false" aria-label="启用世界书专属绑定"></button>'
+                )}
               </div>
 
-              ${tagEditorTpl('绑定专属人物', 'charInput', '输入人物名称后回车')}
-            </fieldset>
-          </div>
-        </div>
+              <fieldset class="cfg-card wb-binding-fields" id="inspWbFields" disabled>
+                <legend class="sr-only">专属绑定条件</legend>
+                <div class="form-group">
+                  <label class="lbl" for="inspWorldbook">${icon('book', 13)} 绑定专属世界书</label>
+                  <select class="inp" id="inspWorldbook">
+                    <option value="" selected>未绑定世界书</option>
+                  </select>
+                </div>
 
-        <div class="insp-f">
-          <button type="button" class="btn danger" id="inspDelete" data-ui="open-item-delete">${icon('trash', 14)}删除</button>
-          <div class="insp-f-r" id="inspItemActions">${actionBtn('insp-restore', '还原')}${actionBtn('insp-save', '保存修改', 'solid', 'save', 14)}</div>
-          <button class="btn solid" id="inspEditOutfit" data-ui="matrix-open-outfit" hidden>${icon('layers', 14)}编辑搭配</button>
+                ${tagEditorTpl('绑定专属人物', 'charInput', '输入人物名称后回车')}
+              </fieldset>
+            </div>
+          </div>
+
+          <div class="insp-f">
+            <button type="button" class="btn danger" id="inspDelete" data-ui="open-item-delete">${icon('trash', 14)}删除</button>
+            <div class="insp-f-r" id="inspItemActions">${actionBtn('insp-restore', '还原')}${actionBtn('insp-save', '保存修改', 'solid', 'save', 14)}</div>
+            <button class="btn solid" id="inspEditOutfit" data-ui="matrix-open-outfit" hidden>${icon('layers', 14)}编辑搭配</button>
+          </div>
         </div>
       </aside>
     </div>
@@ -9675,6 +9712,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   pickerWardrobe.addEventListener('change', renderSlotPickerGrid, listenerOptions);
 
   const inspector = $('galleryInspector');
+  const inspectorToggle = $('inspToggle');
+  const inspectorContent = $('inspContent');
   const inspectorImages = [$('inspImgFront'), $('inspImgBack')];
   const inspectorLinks = new Map(Array.from(inspector.querySelectorAll('[data-image-link]'), field => [field.dataset.imageLink, field]));
   const inspectorFields = new Map([
@@ -9683,7 +9722,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   ]);
   const inspectorRating = $('inspRatingPicker');
   const inspectorFavorite = $('inspFavorite');
-  const inspectorSections = inspector.querySelectorAll(':scope > :is(.insp-h, .insp-b, .insp-f)');
+  const inspectorSections = inspectorContent.querySelectorAll(':scope > :is(.insp-h, .insp-b, .insp-f)');
   const inspectorSave = inspector.querySelector('[data-ui="insp-save"]');
   const inspectorSaveButtons = [inspectorSave, sh.querySelector('[data-ui="insp-save-leave"]')];
   const inspectorWorkshopDefaults = createItemWorkshop();
@@ -9694,6 +9733,15 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   const INSPECTOR_IMAGE_EXTENSION = /\.(?:jpe?g|png|webp|gif)$/i;
   let inspectorDraft;
   let inspectorLeaveAction;
+
+  /**
+   * 切换桌面右栏的显示，保留当前页签、表单和图片草稿。
+   * @param {boolean} expanded 是否展开属性内容。
+   * @returns {void}
+   */
+  const setInspectorExpanded = expanded => {
+    inspectorToggle.setAttribute('aria-expanded', String(expanded));
+  };
 
   /**
    * 显示一侧草稿预览或已保存图片，并同步该侧的换图与移除入口。
@@ -10196,6 +10244,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     if (applyInspectorWorkshopJSON() === false) return false;
     const title = $('inspTitle');
     if (!title.value.trim()) {
+      // 从折叠状态选择「保存并继续」时，先显示表单才能定位到待修正的字段。
+      setInspectorExpanded(true);
       switchPane(sh.querySelector('[data-pane="inspPaneBasic"]'), INSPECTOR_TABS, '.insp-tab');
       title.setAttribute('aria-invalid', 'true');
       title.focus();
@@ -10205,6 +10255,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     title.removeAttribute('aria-invalid');
     for (const field of inspectorLinks.values()) {
       if (!syncInspectorImageLink(field)) {
+        setInspectorExpanded(true);
+        switchPane(sh.querySelector('[data-pane="inspPaneBasic"]'), INSPECTOR_TABS, '.insp-tab');
         field.focus();
         return false;
       }
@@ -12045,6 +12097,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     try {
       result = readVisionResult(value.replace(COPIED_VISION_LINE_MARKUP, ''), readVisionResultOptions('insp', style));
     } catch (error) {
+      // 保存前的校验可能从折叠状态触发，展开展示原文后再定位。
+      setInspectorExpanded(true);
       switchPane(sh.querySelector('[data-pane="inspPaneAI"]'), INSPECTOR_TABS, '.insp-tab');
       field.setAttribute('aria-invalid', 'true');
       field.focus();
@@ -12740,6 +12794,9 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         break;
       case 'io-home':
         resetBackupPanel();
+        break;
+      case 'toggle-inspector':
+        setInspectorExpanded(el.getAttribute('aria-expanded') === 'false');
         break;
       case 'insp-restore':
         restoreInspector();
