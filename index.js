@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      0.0.0（当前脚本开发阶段，无需保留任何旧字段兼容或降级分支。）
+// @version      2.2.2
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -246,6 +246,10 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     ['outfit-description', '整套描述 Prompt'],
     ['moss', 'MOSS 中文生图提示词增强'],
     ['tags', 'NovelAI / SD 英文视觉特征 Tags'],
+  ]);
+  // 批量面板和模型结果共用库存字段键，组合勾选时也只回填这些字段。
+  const BATCH_VISION_FIELDS = new Map([
+    ['category', '服饰分类'], ['wearSlot', '部位分类'], ['rating', '尺度分级'], ['tags', '标签'],
   ]);
   // 启停独立保存，开关时只写一个值，衣柜快照异常时也能恢复关闭状态。
   const ENABLED_KEY = 'zhenxin.wardrobe.enabled';
@@ -790,6 +794,153 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
     };
   }
 
+  // 完整识图与单项识图共用标签词表和尺度判定，分级依据的输出要求留在完整模板中。
+  const OUTFIT_VISION_TAG_RULES = `tags 是特征标签字符串数组，只用于稳定检索，不承担详细描述功能。以下封闭词表和数量上限是本提示词的生成约定，不代表脚本限制标签只能使用这些词。
+
+1. 只能从以下固定词表中选择，原样输出，不得自造、改写、拆分、合并或添加修饰。
+2. 通常选择 3–5 个，硬上限为 5 个。明确符合的标签不足 3 个时，允许少于 3 个，不得凑数。
+3. 只选参考图或 description 中有明确依据的特征，不根据人物形象、背景或主观联想选标签。
+4. 不输出颜色、人物、姿态、背景、氛围类标签。
+5. 不输出“套装”“SFW”“R-15”“R-18”标签，不把所属分类、穿戴部位 ID 或分级结果直接当作特征标签。
+6. 同一概念使用固定词表中最准确的词。
+7. 各维度数量限制如下，总数仍不得超过 5 个。
+
+款式，选择 0–2 个：
+旗袍、护士服、比基尼、泳装、古风、制服、通勤、礼服、连体衣、内衣、舞衣、角色扮演
+
+结构，选择 0–2 个：
+挂脖、挖空、高开衩、深V、露背、无肩带、系带、吊带
+
+袜类，选择 0–1 个：
+过膝袜、丝袜、网袜、吊袜带、连裤袜
+
+材质，选择 0–1 个：
+蕾丝、薄纱、乳胶、皮革、网眼
+
+配饰，选择 0–1 个：
+流苏、金属饰品、符纸、发饰
+
+鞋，选择 0–1 个：
+高跟鞋、长靴
+
+补充规则：
+
+1. 有袜子时优先选择一个准确的袜类标签。
+2. 不能确认袜口或连裤结构时，可选择“丝袜”，不要强行选择“过膝袜”或“连裤袜”。
+3. “吊带”只指上身肩带结构，不指吊袜带。
+4. 常规袖笼和领口不打“挖空”。
+5. 普通短开衩不打“高开衩”。
+6. 挂脖不自动添加“露背”，只有背部开口有明确证据时才可同时选择。
+7. 仅有皮革质感或乳胶般高光，不足以确定材料时，不打“皮革”或“乳胶”。
+8. 有包含关系的标签，优先保留更具体、证据更明确的一个。`;
+  const OUTFIT_VISION_RATING_RULES = `rating 是独立的尺度分级字段，不是 description 或 prompt 的写作模板。
+
+共同原则：
+
+1. 每次必须输出 rating，值只能是 "SFW"、"R-15" 或 "R-18"。
+2. 按整套服饰原始静态结构及实际叠穿关系判断，不按人物体型、动作、表情、画风或背景判断。
+3. 不因临时滑落、掀起、透视错觉或动作造成的开口变化改变分级。
+4. 剪裁分类与尺度分级分别判断，特殊剪裁不自动提高等级，常规剪裁也不排除明确的高等级结构证据。
+5. 不得为了说明分级结果，在 description 或 prompt 中增加敏感部位检查句、补造开口或扩大暴露范围。
+6. 不可确认的背面、内层及复刻补全，不作为提高分级的依据；也不得假设存在不透明内层来降低分级。
+7. 先检查 R-18，再检查 R-15，均不满足时为 SFW。整套输出一个等级，不按件分别输出。
+
+一、R-18
+
+存在明确证据满足以下任意一条时，整套穿搭判为 "R-18"：
+
+a. 服装正常结构下，乳头区域明确外露，或该区域仅由透明、半透明、镂空材料覆盖，或仅有不能形成完整遮挡的细绳、局部贴片及微型布块。
+
+b. 服装正常结构下，耻骨区域或臀缝明确外露，或仅由不能形成完整遮挡的极细绳体、微型布块、透明材料及镂空材料覆盖。
+
+c. 明确存在使下胸直接外露的结构性开口，或存在使侧胸大面积外露的明确挖空、开口结构。
+
+二、R-15
+
+未达到 R-18，且服饰整体存在明确内衣化或成人化设计时，判为 "R-15"。结构依据包括：
+
+- 以可明确辨认的文胸、内裤、吊袜内衣等构成主要可见穿搭，而非仅有被正常外衣遮挡的内层。
+- 明确由内衣式裁片、装饰束带及非常规连接构成成人化服装，并有整体结构依据，不能只凭一条带子、一个圆环或主观印象认定。
+
+常规泳装、普通吊带衫、常规睡衣或制服不因品类名称自动判为 R-15；需要结合实际设计判断。正常外衣覆盖下的内衣，不自动提高整套分级。
+
+三、SFW
+
+未达到 R-18，也没有明确 R-15 结构依据时，判为 "SFW"。常规日常穿搭属于此级；信息不足本身不作为提高分级的证据。
+
+判定限制：
+
+- 不得仅凭肩部、腋下或躯干侧面可见，就认定侧胸大面积外露。
+- 不得仅凭挂脖、无袖、深袖笼、露肩、深V、露背、短裙、开衩或吊袜带这一单独特征，判为 R-15 或 R-18。
+- 不得仅凭衣服紧身、面料反光、人物比例夸张或画面具有成熟风格提高分级。
+- 透明材料必须结合其所在位置判断，透明袖子、透明外层或非敏感部位的网纱不自动提高分级。
+- 透明外层下有明确的不透明内层时，按整套叠穿后的实际结构判断，不只看外层材料。
+- 分级依据必须来自可确认的服饰结构，不依据 title、category 或 tags 的字面名称代替判断。`;
+  const ITEM_VISION_TAG_RULES = `1. 原样使用下列词表中的标签，不得自造、改写、拆分、合并或添加修饰。
+2. 通常选择 1–4 个，硬上限为 4 个。没有合适的标签时输出空数组 []。
+3. 只选目标单品本身有明确依据的特征。省略颜色、版型、人物、姿态、背景和氛围类标签。
+4. “套装”“单品”“SFW”“R-15”“R-18”、分类名和部位 ID 均不作为特征标签。
+5. 各维度分别遵守下列数量限制，总数最多 4 个。
+
+品类（0–1 个）
+T恤、衬衫、半身裙、连衣裙、裤装、外套
+
+款式（0–2 个）
+旗袍、护士服、比基尼、泳装、古风、制服、通勤、礼服、连体衣、内衣、舞衣、角色扮演
+
+结构（0–2 个）
+挂脖、挖空、高开衩、深V、露背、无肩带、系带、吊带
+
+袜类（0–1 个）
+过膝袜、丝袜、网袜、吊袜带、连裤袜
+
+材质（0–1 个）
+蕾丝、薄纱、乳胶、皮革、网眼
+
+配饰（0–1 个）
+流苏、金属饰品、符纸、发饰
+
+鞋（0–1 个）
+高跟鞋、长靴
+
+补充规则
+
+1. 目标是袜子时，优先选择一个准确的袜类标签，还可选择有明确依据的材质等其他维度标签。
+2. 只能确认是丝袜时，可选择“丝袜”。“过膝袜”或“连裤袜”需要明确的长度或连裤结构证据。
+3. “吊带”仅指上身肩带结构。吊袜结构使用对应的袜类标签。
+4. “挖空”需要有别于常规袖笼和领口的明确开口。“高开衩”需要明确的高位开衩。
+5. “挂脖”和“露背”分别按可确认的结构选用。
+6. 仅有皮革质感或乳胶般高光时，省略“皮革”或“乳胶”标签。
+7. “金属饰品”用于明确的装饰性金属构件。普通金属纽扣或拉链按闭合部件处理。
+8. 有包含关系的标签，优先保留更具体、证据更明确的一个。
+9. 只有目标本身是对应单品或具备对应特征时，才使用丝袜、高跟鞋等标签。`;
+  const ITEM_VISION_RATING_RULES = `一、判断范围
+
+1. 只判断目标单品的静态结构。可确认的一体衬里属于目标单品，独立穿在目标内外的其他衣物不改变目标单品的分级。
+2. 按目标用途看其实际承担遮挡功能的区域。上装只看涉及的上身区域，下装只看涉及的下身区域，连体类看其实际覆盖范围。鞋、普通袜类和配饰仅按自身结构判断。
+3. 开衫、敞襟外套、披肩、围巾以及明确用于叠穿的透明罩衫、网纱外搭或薄纱罩裙，按其外搭用途判断。门襟敞开或外层透明本身不足以提高分级。
+4. 先检查 R-18，再检查 R-15，两者均无明确证据时填 SFW。体型、姿势、表情、画风、背景、临时滑落及推测的结构都不作为分级依据。
+
+二、R-18
+
+目标单品有明确证据满足以下任一条件时，填 "R-18"。
+
+1. 承担胸前遮挡功能的单品在正常穿着结构下，使乳头区域明确外露，或该区域仅由透明、半透明、镂空材料或无法形成完整遮挡的细绳、局部贴片及微型布块覆盖。
+2. 承担下身遮挡功能的单品在正常穿着结构下，使耻骨区域或臀缝明确外露，或该区域仅由无法形成完整遮挡的细绳、微型布块、透明材料或镂空材料覆盖。明确的开裆结构也适用。
+3. 目标主体衣物的明确结构性开口使下胸直接外露，或使侧胸大面积外露。肩部、腋下或普通躯干侧面可见，不足以认定侧胸大面积外露。
+
+三、R-15
+
+未达到 R-18，且目标有明确的内衣化或成人化结构证据时，填 "R-15"。
+
+1. 目标本身可明确辨认为文胸、内裤或吊袜内衣等单品，且有罩杯、内衣式裁片或一体式吊袜结构等用途依据。
+2. 目标虽属于其他品类，但整体由明确的内衣式裁片、装饰束带与非常规连接构成，有足够证据确认其设计。这一判断需要整体结构依据。
+3. 常规泳装、普通吊带衫、常规睡衣和制服按实际结构判断。品类名称或单独一条系带、一个圆环、一个吊袜夹不足以提高分级。
+
+四、SFW
+
+没有明确证据达到 R-18 或 R-15 时填 "SFW"。普通挂脖、无袖、深袖笼、深 V、露背、短裙、开衩、系带、紧身版型、面料反光或非关键区域的透明拼接，本身不提高分级。不可确认的背面、里层及复刻补全不作为提高分级的依据，也不假设存在不透明内层来降低分级。`;
+
   // 整套识图使用完整模板，换行与章节顺序按原文保留。
   const DEFAULT_OUTFIT_DESCRIPTION_PROMPT = `你是一位同时精通常规服装版型与特殊服饰结构的穿搭还原师。你能对照参考图，识别整套穿搭里各件服饰的原始标准静态结构，并写出客观、准确、便于复刻的结构化描述。description 用于小说或世界书中的服装描写，prompt 用于中文图片生成提示词；两者依据同一套已确认的服饰信息。
 
@@ -1016,92 +1167,13 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
 【十一、标签规则：封闭词表】
 ━━━━━━━━━━━━━━━━
 
-tags 是特征标签字符串数组，只用于稳定检索，不承担详细描述功能。以下封闭词表和数量上限是本提示词的生成约定，不代表脚本限制标签只能使用这些词。
-
-1. 只能从以下固定词表中选择，原样输出，不得自造、改写、拆分、合并或添加修饰。
-2. 通常选择 3–5 个，硬上限为 5 个。明确符合的标签不足 3 个时，允许少于 3 个，不得凑数。
-3. 只选参考图或 description 中有明确依据的特征，不根据人物形象、背景或主观联想选标签。
-4. 不输出颜色、人物、姿态、背景、氛围类标签。
-5. 不输出“套装”“SFW”“R-15”“R-18”标签，不把所属分类、穿戴部位 ID 或分级结果直接当作特征标签。
-6. 同一概念使用固定词表中最准确的词。
-7. 各维度数量限制如下，总数仍不得超过 5 个。
-
-款式，选择 0–2 个：
-旗袍、护士服、比基尼、泳装、古风、制服、通勤、礼服、连体衣、内衣、舞衣、角色扮演
-
-结构，选择 0–2 个：
-挂脖、挖空、高开衩、深V、露背、无肩带、系带、吊带
-
-袜类，选择 0–1 个：
-过膝袜、丝袜、网袜、吊袜带、连裤袜
-
-材质，选择 0–1 个：
-蕾丝、薄纱、乳胶、皮革、网眼
-
-配饰，选择 0–1 个：
-流苏、金属饰品、符纸、发饰
-
-鞋，选择 0–1 个：
-高跟鞋、长靴
-
-补充规则：
-
-1. 有袜子时优先选择一个准确的袜类标签。
-2. 不能确认袜口或连裤结构时，可选择“丝袜”，不要强行选择“过膝袜”或“连裤袜”。
-3. “吊带”只指上身肩带结构，不指吊袜带。
-4. 常规袖笼和领口不打“挖空”。
-5. 普通短开衩不打“高开衩”。
-6. 挂脖不自动添加“露背”，只有背部开口有明确证据时才可同时选择。
-7. 仅有皮革质感或乳胶般高光，不足以确定材料时，不打“皮革”或“乳胶”。
-8. 有包含关系的标签，优先保留更具体、证据更明确的一个。
+${OUTFIT_VISION_TAG_RULES}
 
 ━━━━━━━━━━━━━━━━
 【十二、内容分级规则：rating】
 ━━━━━━━━━━━━━━━━
 
-rating 是独立的尺度分级字段，不是 description 或 prompt 的写作模板。
-
-共同原则：
-
-1. 每次必须输出 rating，值只能是 "SFW"、"R-15" 或 "R-18"。
-2. 按整套服饰原始静态结构及实际叠穿关系判断，不按人物体型、动作、表情、画风或背景判断。
-3. 不因临时滑落、掀起、透视错觉或动作造成的开口变化改变分级。
-4. 剪裁分类与尺度分级分别判断，特殊剪裁不自动提高等级，常规剪裁也不排除明确的高等级结构证据。
-5. 不得为了说明分级结果，在 description 或 prompt 中增加敏感部位检查句、补造开口或扩大暴露范围。
-6. 不可确认的背面、内层及复刻补全，不作为提高分级的依据；也不得假设存在不透明内层来降低分级。
-7. 先检查 R-18，再检查 R-15，均不满足时为 SFW。整套输出一个等级，不按件分别输出。
-
-一、R-18
-
-存在明确证据满足以下任意一条时，整套穿搭判为 "R-18"：
-
-a. 服装正常结构下，乳头区域明确外露，或该区域仅由透明、半透明、镂空材料覆盖，或仅有不能形成完整遮挡的细绳、局部贴片及微型布块。
-
-b. 服装正常结构下，耻骨区域或臀缝明确外露，或仅由不能形成完整遮挡的极细绳体、微型布块、透明材料及镂空材料覆盖。
-
-c. 明确存在使下胸直接外露的结构性开口，或存在使侧胸大面积外露的明确挖空、开口结构。
-
-二、R-15
-
-未达到 R-18，且服饰整体存在明确内衣化或成人化设计时，判为 "R-15"。结构依据包括：
-
-- 以可明确辨认的文胸、内裤、吊袜内衣等构成主要可见穿搭，而非仅有被正常外衣遮挡的内层。
-- 明确由内衣式裁片、装饰束带及非常规连接构成成人化服装，并有整体结构依据，不能只凭一条带子、一个圆环或主观印象认定。
-
-常规泳装、普通吊带衫、常规睡衣或制服不因品类名称自动判为 R-15；需要结合实际设计判断。正常外衣覆盖下的内衣，不自动提高整套分级。
-
-三、SFW
-
-未达到 R-18，也没有明确 R-15 结构依据时，判为 "SFW"。常规日常穿搭属于此级；信息不足本身不作为提高分级的证据。
-
-判定限制：
-
-- 不得仅凭肩部、腋下或躯干侧面可见，就认定侧胸大面积外露。
-- 不得仅凭挂脖、无袖、深袖笼、露肩、深V、露背、短裙、开衩或吊袜带这一单独特征，判为 R-15 或 R-18。
-- 不得仅凭衣服紧身、面料反光、人物比例夸张或画面具有成熟风格提高分级。
-- 透明材料必须结合其所在位置判断，透明袖子、透明外层或非敏感部位的网纱不自动提高分级。
-- 透明外层下有明确的不透明内层时，按整套叠穿后的实际结构判断，不只看外层材料。
-- 分级依据必须来自可确认的服饰结构，不依据 title、category 或 tags 的字面名称代替判断。
+${OUTFIT_VISION_RATING_RULES}
 
 rating 只输出等级。reason 用一至两句简述支持该等级的关键结构依据，不输出逐项检查过程。SFW 可简述常规服装组合及未见明确更高等级结构依据，不必列出敏感部位。
 
@@ -1472,75 +1544,13 @@ description、prompt、title 与 tags 中不出现分级解释或分级标签。
 【十一、标签规则与固定词表】
 ━━━━━━━━━━━━━━━━
 
-1. 原样使用下列词表中的标签，不得自造、改写、拆分、合并或添加修饰。
-2. 通常选择 1–4 个，硬上限为 4 个。没有合适的标签时输出空数组 []。
-3. 只选目标单品本身有明确依据的特征。省略颜色、版型、人物、姿态、背景和氛围类标签。
-4. “套装”“单品”“SFW”“R-15”“R-18”、分类名和部位 ID 均不作为特征标签。
-5. 各维度分别遵守下列数量限制，总数最多 4 个。
-
-品类（0–1 个）
-T恤、衬衫、半身裙、连衣裙、裤装、外套
-
-款式（0–2 个）
-旗袍、护士服、比基尼、泳装、古风、制服、通勤、礼服、连体衣、内衣、舞衣、角色扮演
-
-结构（0–2 个）
-挂脖、挖空、高开衩、深V、露背、无肩带、系带、吊带
-
-袜类（0–1 个）
-过膝袜、丝袜、网袜、吊袜带、连裤袜
-
-材质（0–1 个）
-蕾丝、薄纱、乳胶、皮革、网眼
-
-配饰（0–1 个）
-流苏、金属饰品、符纸、发饰
-
-鞋（0–1 个）
-高跟鞋、长靴
-
-补充规则
-
-1. 目标是袜子时，优先选择一个准确的袜类标签，还可选择有明确依据的材质等其他维度标签。
-2. 只能确认是丝袜时，可选择“丝袜”。“过膝袜”或“连裤袜”需要明确的长度或连裤结构证据。
-3. “吊带”仅指上身肩带结构。吊袜结构使用对应的袜类标签。
-4. “挖空”需要有别于常规袖笼和领口的明确开口。“高开衩”需要明确的高位开衩。
-5. “挂脖”和“露背”分别按可确认的结构选用。
-6. 仅有皮革质感或乳胶般高光时，省略“皮革”或“乳胶”标签。
-7. “金属饰品”用于明确的装饰性金属构件。普通金属纽扣或拉链按闭合部件处理。
-8. 有包含关系的标签，优先保留更具体、证据更明确的一个。
-9. 只有目标本身是对应单品或具备对应特征时，才使用丝袜、高跟鞋等标签。
+${ITEM_VISION_TAG_RULES}
 
 ━━━━━━━━━━━━━━━━
 【十二、内容分级 rating】
 ━━━━━━━━━━━━━━━━
 
-一、判断范围
-
-1. 只判断目标单品的静态结构。可确认的一体衬里属于目标单品，独立穿在目标内外的其他衣物不改变目标单品的分级。
-2. 按目标用途看其实际承担遮挡功能的区域。上装只看涉及的上身区域，下装只看涉及的下身区域，连体类看其实际覆盖范围。鞋、普通袜类和配饰仅按自身结构判断。
-3. 开衫、敞襟外套、披肩、围巾以及明确用于叠穿的透明罩衫、网纱外搭或薄纱罩裙，按其外搭用途判断。门襟敞开或外层透明本身不足以提高分级。
-4. 先检查 R-18，再检查 R-15，两者均无明确证据时填 SFW。体型、姿势、表情、画风、背景、临时滑落及推测的结构都不作为分级依据。
-
-二、R-18
-
-目标单品有明确证据满足以下任一条件时，填 "R-18"。
-
-1. 承担胸前遮挡功能的单品在正常穿着结构下，使乳头区域明确外露，或该区域仅由透明、半透明、镂空材料或无法形成完整遮挡的细绳、局部贴片及微型布块覆盖。
-2. 承担下身遮挡功能的单品在正常穿着结构下，使耻骨区域或臀缝明确外露，或该区域仅由无法形成完整遮挡的细绳、微型布块、透明材料或镂空材料覆盖。明确的开裆结构也适用。
-3. 目标主体衣物的明确结构性开口使下胸直接外露，或使侧胸大面积外露。肩部、腋下或普通躯干侧面可见，不足以认定侧胸大面积外露。
-
-三、R-15
-
-未达到 R-18，且目标有明确的内衣化或成人化结构证据时，填 "R-15"。
-
-1. 目标本身可明确辨认为文胸、内裤或吊袜内衣等单品，且有罩杯、内衣式裁片或一体式吊袜结构等用途依据。
-2. 目标虽属于其他品类，但整体由明确的内衣式裁片、装饰束带与非常规连接构成，有足够证据确认其设计。这一判断需要整体结构依据。
-3. 常规泳装、普通吊带衫、常规睡衣和制服按实际结构判断。品类名称或单独一条系带、一个圆环、一个吊袜夹不足以提高分级。
-
-四、SFW
-
-没有明确证据达到 R-18 或 R-15 时填 "SFW"。普通挂脖、无袖、深袖笼、深 V、露背、短裙、开衩、系带、紧身版型、面料反光或非关键区域的透明拼接，本身不提高分级。不可确认的背面、里层及复刻补全不作为提高分级的依据，也不假设存在不透明内层来降低分级。
+${ITEM_VISION_RATING_RULES}
 
 reason 用一句话写明最相关的结构依据。描述、标题、标签和生图词中不插入分级标签或分级检查过程。
 
@@ -4397,8 +4407,8 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .insp-h .back{display:none}
 .gallery-empty{margin:0;color:var(--z400);font-size:13px}
 .io-summary{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--z300)}
-:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport):modal{overscroll-behavior:contain}
-:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport)::backdrop{overflow:hidden;overscroll-behavior:contain}
+:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision):modal{overscroll-behavior:contain}
+:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision)::backdrop{overflow:hidden;overscroll-behavior:contain}
 .unsaved-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--amber)}
 .unsaved-dot::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amber)}
 .insp-b{flex:1;overflow-y:auto;padding:14px 16px 18px;display:flex;flex-direction:column;gap:14px}
@@ -4622,6 +4632,13 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .theme-modal .modal-f,.theme-modal .action-row{flex-wrap:wrap}
 @media (max-width:460px){.theme-colors{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #batchVisionError{overflow-wrap:anywhere}
+/* 复用导出选项样式，窄屏也可点整块标签完成勾选。 */
+#batchVisionFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0}
+#batchVisionFields .io-chip{min-block-size:44px}
+#batchVisionFields:disabled .io-chip{opacity:.65;cursor:not-allowed}
+#modalBatchVision .btn:disabled{opacity:.45;cursor:not-allowed}
+/* 隐藏空状态的间距，保留实时区域以播报识图进度。 */
+#batchVisionStatus:empty{position:absolute;width:1px;height:1px;overflow:hidden}
 .outfit-split-group{display:grid;gap:12px;min-width:0;margin:0 0 12px;padding:12px;border:1px solid var(--line);border-radius:8px}
 .outfit-split-group:last-child{margin-bottom:0}
 .outfit-split-group legend{padding:0 4px;overflow-wrap:anywhere}
@@ -5027,7 +5044,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
               ${RATINGS.map(r => `<button data-ui="gallery-rating" data-value="${ratingOption(r.key)}" aria-pressed="false"><i style="background:${r.dot}"></i>${r.label}</button>`).join('')}
             </div>
             <button class="btn" type="button" data-ui="open-outfit-split" aria-haspopup="dialog">整套拆分</button>
-            <button class="btn" id="batchVisionStart" type="button" data-ui="start-batch-vision" aria-haspopup="dialog">${icon('zap', 14)}一键识图</button>
+            <button class="btn" id="batchVisionStart" type="button" data-ui="open-batch-vision" aria-haspopup="dialog">${icon('zap', 14)}一键识图</button>
             ${actionBtn('open-add-modal', '添加新服饰', 'solid', 'plus', 14)}
           </div>
         </div>
@@ -5406,8 +5423,20 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     ${modalTpl(
       'modalBatchVision',
       '一键识图',
-      '<p id="batchVisionStatus" role="status" aria-atomic="true"></p><p id="batchVisionError" class="dim" hidden></p>',
-      '<button class="btn" id="batchVisionAction" type="button" data-ui="stop-batch-vision">停止识图</button>',
+      `<div class="seg io-tabs" role="group" aria-label="识图方式">
+        <button class="on" id="batchVisionFieldsTab" type="button" data-ui="batch-vision-tab" data-vision-tab="fields" aria-pressed="true" aria-controls="batchVisionFieldPane">按字段识别</button>
+        <button id="batchVisionFullTab" type="button" data-ui="batch-vision-tab" data-vision-tab="full" aria-pressed="false">完整识图</button>
+      </div>
+      <div class="io-pane" id="batchVisionFieldPane">
+        <fieldset class="io-filter-options" id="batchVisionFields">
+          <legend class="lbl">识别项目</legend>
+          ${Array.from(BATCH_VISION_FIELDS, ([key, label]) => `<label class="io-chip"><input type="checkbox" name="batchVisionField" value="${key}"${key === 'category' ? ' autofocus' : ''}><span>${label}</span></label>`).join('')}
+        </fieldset>
+        ${fieldTpl('处理方式', `<select class="inp" id="batchVisionMode">
+        <option value="missing">仅补空缺</option><option value="overwrite">重新识别并覆盖</option>
+      </select>`, '', 'batchVisionMode')}</div>
+      <p id="batchVisionStatus" role="status" aria-atomic="true"></p><p id="batchVisionError" class="dim" hidden></p>`,
+      '<button class="btn solid" id="batchVisionAction" type="button" data-ui="start-batch-vision" disabled>开始识图</button>',
       'sm'
     )}
 
@@ -12002,14 +12031,12 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   }
 
   /**
-   * 在模型回复或粘贴输入的边界校验输出，由入口和开关决定可覆盖的字段。
-   * @param {string} reply 模型文本或去除复制标记的粘贴输入。
-   * @param {object} options 回填入口、风格、覆盖开关与合法选项。
-   * @returns {object} 可直接回填的生图词、可选描写和属性，或增强提示词。
+   * 统一识图回复和粘贴输入的 JSON 对象格式，保留用户可以修正的错误提示。
+   * @param {string} reply 外部提供的文本，可含一层代码围栏。
+   * @returns {object} 尚待校验字段的 JSON 对象。
    */
-  function readVisionResult(reply, { prefix, style, overwrite, categories, parts }) {
+  function parseVisionObject(reply) {
     const text = reply.trim();
-    if (VISION_TEXT_OUTPUTS.has(style)) return { text };
     let data;
     try {
       data = JSON.parse(VISION_JSON_FENCE.exec(text)?.[1] ?? text);
@@ -12017,22 +12044,35 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       throw Error('JSON 格式不正确，请检查服饰对象是否完整。', { cause });
     }
     if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('请输入一个服饰 JSON 对象。');
-    /** @param {unknown} value 模型提供的字段。 @returns {string} 可填文本，非字符串视为空。 */
-    const readText = value => typeof value === 'string' ? value.trim() : '';
-    const description = readText(data.description);
-    const prompt = readText(data.prompt);
+    return data;
+  }
+
+  /** @param {unknown} value 模型提供的字段。 @returns {string} 可填文本，非字符串视为空。 */
+  const readVisionText = value => typeof value === 'string' ? value.trim() : '';
+
+  /**
+   * 在模型回复或粘贴输入的边界校验输出，由入口和开关决定可覆盖的字段。
+   * @param {string} reply 模型文本或去除复制标记的粘贴输入。
+   * @param {object} options 回填入口、风格、覆盖开关与合法选项。
+   * @returns {object} 可直接回填的生图词、可选描写和属性，或增强提示词。
+   */
+  function readVisionResult(reply, { prefix, style, overwrite, categories, parts }) {
+    if (VISION_TEXT_OUTPUTS.has(style)) return { text: reply.trim() };
+    const data = parseVisionObject(reply);
+    const description = readVisionText(data.description);
+    const prompt = readVisionText(data.prompt);
     if (!description || !prompt) throw Error('缺少描述或生图提示词，请填写非空的 description 和 prompt。');
     if (!overwrite) return prefix === 'insp' ? { prompt } : { description, prompt };
 
-    const category = readText(data.category);
+    const category = readVisionText(data.category);
     // 单品详情可能导入整套 Prompt 的输出，表单统一使用 dress 存储连身部位。
-    const rawSlot = readText(data.wearSlot);
+    const rawSlot = readVisionText(data.wearSlot);
     const wearSlot = rawSlot === 'outfit' && (prefix === 'insp' || style === 'outfit-description') ? 'dress' : rawSlot;
     return { description, prompt, metadata: {
-      title: readText(data.title) || undefined,
+      title: readVisionText(data.title) || undefined,
       category: categories.includes(category) ? category : undefined,
       wearSlot: parts.some(([id]) => id === wearSlot) ? wearSlot : undefined,
-      rating: VISION_RATINGS.get(readText(data.rating)),
+      rating: VISION_RATINGS.get(readVisionText(data.rating)),
       tags: Array.isArray(data.tags) && data.tags.every(tag => typeof tag === 'string') ? normalizeItemTags(data.tags) : undefined,
     } };
   }
@@ -12202,32 +12242,177 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   }
   const batchVisionDialog = $('modalBatchVision');
   const batchVisionStart = $('batchVisionStart');
+  const batchVisionTabs = [$('batchVisionFieldsTab'), $('batchVisionFullTab')];
+  const batchVisionFieldPane = $('batchVisionFieldPane');
+  const batchVisionFields = $('batchVisionFields');
+  const batchVisionChoices = [...batchVisionFields.querySelectorAll('input[name="batchVisionField"]')];
+  const batchVisionMode = $('batchVisionMode');
   const batchVisionAction = $('batchVisionAction');
   const batchVisionStatus = $('batchVisionStatus');
   const batchVisionError = $('batchVisionError');
   let batchVisionController;
+  let batchVisionFull = false;
+
+  /** @returns {void} 清除上一轮反馈，按当前勾选或完整识图入口启用主按钮。 */
+  const syncBatchVisionSelection = () => {
+    batchVisionAction.disabled = !batchVisionFull && !batchVisionChoices.some(input => input.checked);
+    batchVisionStatus.textContent = '';
+    batchVisionError.hidden = true;
+    clearModalToast(batchVisionDialog);
+  };
+  batchVisionFields.addEventListener('change', syncBatchVisionSelection, listenerOptions);
+  batchVisionMode.addEventListener('change', syncBatchVisionSelection, listenerOptions);
+
+  /** @param {boolean} full 是否显示独立的完整识图入口。 @returns {void} 更新分段按钮和当前选项。 */
+  const setBatchVisionTab = full => {
+    if (batchVisionController) return;
+    batchVisionFull = full;
+    batchVisionFieldPane.hidden = full;
+    for (const [index, tab] of batchVisionTabs.entries()) {
+      const active = index === Number(full);
+      tab.classList.toggle('on', active);
+      tab.setAttribute('aria-pressed', String(active));
+    }
+    syncBatchVisionSelection();
+  };
+
+  /** @returns {void} 打开识别面板，由用户选择本次任务后再发起请求。 */
+  const openBatchVision = () => {
+    if (batchVisionController) return;
+    for (const input of batchVisionChoices) input.checked = false;
+    batchVisionMode.value = 'missing';
+    setBatchVisionTab(false);
+    openModal(batchVisionDialog.id);
+  };
+
+  /**
+   * 判断字段是否需要补齐，完整识图按原规则保留已有的工坊成果。
+   * @param {object} item 已保存的服饰。
+   * @param {string} field 当前项目的字段键或完整识图标记。
+   * @returns {boolean} 该项目是否仍为空缺。
+   */
+  function isBatchVisionMissing(item, field) {
+    switch (field) {
+      case 'category': return !clothingCategoryFilterKey(item.category);
+      case 'wearSlot': return !item.wearSlot || item.wearSlot === 'pending';
+      case 'rating': return item.rating === null;
+      case 'tags': return !item.tags.some(tag => tag.trim());
+      case 'full': return !item.workshop.description.trim() && !item.workshop.prompt.trim();
+    }
+  }
 
   /**
    * 从已保存的库存收集待识图卡片，衣柜范围与画廊筛选独立。
    * @param {Iterable<object>} items 当前库存。
    * @param {Set<string>} wardrobes 当前衣柜或组合的成员。
-   * @returns {{item: object, images: {source: string, label: string}[]}[]} 可逐张提交的卡片及参考图。
+   * @param {string[]} selected 本轮勾选的库存字段。
+   * @param {boolean} full 是否走原有完整识图流程。
+   * @param {boolean} overwrite 是否允许替换已填字段。
+   * @returns {{item: object, images: {source: string, label: string}[], outfit: boolean, fields: string[]}[]} 卡片、参考图、整套标记和实际待识别字段。
    */
-  const collectBatchVisionItems = (items, wardrobes) => {
+  const collectBatchVisionItems = (items, wardrobes, selected, full, overwrite) => {
     const queue = [];
     for (const item of items) {
-      if (!wardrobes.has(item.wardrobeId) || getItemOutfit(item)) continue;
-      // 任何一项已有成果都表示这张卡处理过，保留用户只填写其中一栏的结果。
-      if (item.workshop.description.trim() || item.workshop.prompt.trim()) continue;
+      if (!wardrobes.has(item.wardrobeId) || (full && !isBatchVisionMissing(item, 'full'))) continue;
+      const matrixOutfit = getItemOutfit(item);
+      if (full && matrixOutfit) continue;
+      const outfit = Boolean(matrixOutfit || item.wearSlot === 'outfit' || item.extra.outfitSplitParts);
+      // 整套卡只排除部位字段，其余所选字段仍按各自的空缺状态处理。
+      const fields = full ? [] : selected.filter(field => !(field === 'wearSlot' && outfit)
+        && (overwrite || isBatchVisionMissing(item, field)));
+      if (!full && !fields.length) continue;
       const images = [];
       for (const [key, label] of ITEM_IMAGE_FIELDS) {
         const source = item[key] || itemImageUrl(item, label);
         if (source && source !== images[0]?.source) images.push({ source, label });
       }
-      if (images.length) queue.push({ item, images });
+      if (images.length) queue.push({ item, images, outfit, fields });
     }
     return queue;
   };
+
+  /**
+   * 给完整识图准备工坊已有的上下文和填充规则。
+   * @param {object} item 发出请求时的服饰。
+   * @param {string} style 单品或整套的描述风格。
+   * @param {object} options 本轮分类和部位选项。
+   * @returns {object} 工坊请求与结果解析共用的参数。
+   */
+  function batchFullVisionInfo({ title, desc, category, wearSlot, rating, tags, workshop }, style, { categories, parts }) {
+    // 整套 Prompt 的部位标识不能按单品详情规则回填成连身。
+    return { prefix: 'batch', style, title, description: desc, category, wearSlot, rating, tags, slots: [],
+      instruction: workshop.instruction, categories, parts: style === 'item-description' ? parts : [], overwrite: true };
+  }
+
+  /**
+   * 让模型只判断所选属性，已存的分类和标签不作为本次判断的答案。
+   * @param {string[]} fields 这张卡实际需要识别的库存字段。
+   * @param {object} item 发出请求时的服饰。
+   * @param {object[]} images 本次参考图及正背面标记。
+   * @param {string} style 单品或整套的识别范围。
+   * @param {object} options 本轮分类和部位选项。
+   * @returns {{systemPrompt: string, userPrompt: string, images: string[]}} 识图 API 的请求参数。
+   */
+  function buildBatchFieldRequest(fields, item, images, style, { categories, parts }) {
+    const single = style === 'item-description' || (fields.length === 1 && fields[0] === 'wearSlot');
+    const input = { 标题: item.title, 主描述: item.desc, 参考图顺序: images.map(({ label }) => label) };
+    const rules = [];
+    for (const field of fields) {
+      switch (field) {
+        case 'category':
+          input.可用分类 = categories;
+          rules.push('category 按服饰用途和整体设计，从可用分类中选一个名称。没有合适分类时使用「待整理」。');
+          break;
+        case 'wearSlot':
+          input.可用部位 = parts;
+          rules.push('wearSlot 只判断目标单品自身的结构与穿戴位置，从可用部位中返回一个 ID。没有明确的目标单品或无法判断时返回 null。');
+          break;
+        case 'rating':
+          rules.push(single ? ITEM_VISION_RATING_RULES : OUTFIT_VISION_RATING_RULES);
+          break;
+        case 'tags':
+          rules.push(single ? ITEM_VISION_TAG_RULES : OUTFIT_VISION_TAG_RULES);
+          break;
+      }
+    }
+    const scope = single ? '目标单品' : '整套服饰';
+    return {
+      systemPrompt: `根据参考图识别${scope}的所选字段。只返回含有以下键的 JSON 对象：${fields.join('、')}。\n${rules.join('\n\n')}`,
+      userPrompt: JSON.stringify(input),
+      images: images.map(({ source }) => source),
+    };
+  }
+
+  /**
+   * 在模型回复入口校验目标字段，其他返回项不会进入库存补丁。
+   * @param {string} reply 模型回复文本。
+   * @param {string[]} fields 这张卡实际请求的库存字段。
+   * @param {object} options 本轮合法分类名和部位 ID。
+   * @returns {{patch: object, missing: string[]}} 有效字段的补丁和未取得有效结果的字段名称。
+   */
+  function readBatchFieldPatch(reply, fields, { categoryNames, singleParts }) {
+    const data = parseVisionObject(reply);
+    const patch = {}, missing = [];
+    for (const field of fields) {
+      const raw = data[field];
+      const text = readVisionText(raw);
+      let value;
+      switch (field) {
+        case 'category': if (categoryNames.has(text)) value = text; break;
+        case 'wearSlot': if (singleParts.has(text)) value = text; break;
+        case 'rating': value = VISION_RATINGS.get(text); break;
+        case 'tags':
+          // 空数组表示明确没有标签；只有空白或井号的数组不是清空指令。
+          if (Array.isArray(raw) && raw.every(tag => typeof tag === 'string' && tag.trim().replace(ITEM_TAG_PREFIX, '').trim())) value = raw;
+          break;
+      }
+      if (value === undefined) missing.push(BATCH_VISION_FIELDS.get(field));
+      else patch[field] = value;
+    }
+    // 只有全部无效才跳过整张，部分结果仍能在一次库存提交中保存。
+    if (missing.length === fields.length) throw Error(`缺少有效的${missing.join('、')}。`);
+    return { patch, missing };
+  }
 
   /**
    * 把模型结果写成库存补丁，主描述与基础属性只补空缺。
@@ -12235,7 +12420,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
    * @param {object} result 已校验的描述、提示词和可选属性。
    * @returns {object} 可提交到当前服饰的补丁。
    */
-  const batchVisionPatch = (item, { description, prompt, metadata }) => {
+  const batchFullVisionPatch = (item, { description, prompt, metadata }) => {
     const patch = { workshop: { ...item.workshop, description, prompt } };
     if (!item.desc.trim()) patch.desc = description;
     if (metadata.title && (!item.title.trim() || item.title === CLIPBOARD_ITEM_TITLE)) patch.title = metadata.title;
@@ -12246,41 +12431,49 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     return patch;
   };
 
+  /** @param {boolean} running 是否正在处理批次。 @returns {void} 同步选项与主按钮。 */
+  const setBatchVisionRunning = running => {
+    for (const tab of batchVisionTabs) tab.disabled = running;
+    batchVisionFields.disabled = batchVisionMode.disabled = running;
+    batchVisionAction.dataset.ui = running ? 'stop-batch-vision' : 'start-batch-vision';
+    batchVisionAction.textContent = running ? '停止识图' : '开始识图';
+    if (running) batchVisionStart.setAttribute('aria-disabled', 'true');
+    else batchVisionStart.removeAttribute('aria-disabled');
+  };
+
   /**
    * 逐张生成和保存，让停止、超时和存档失败都能保留本批已提交的结果。
-   * @param {{item: object, images: {source: string, label: string}[]}[]} queue 点击时收集的待识图卡片。
+   * @param {{item: object, images: {source: string, label: string}[], outfit: boolean, fields: string[]}[]} queue 点击时收集的卡片和各自待识别字段。
+   * @param {boolean} full 是否走原有完整识图流程。
    * @returns {Promise<void>} 批次结束且控件已恢复。
    */
-  const runBatchVision = async queue => {
+  const runBatchVision = async (queue, full) => {
     const controller = new P.AbortController();
     const { signal } = controller;
     batchVisionController = controller;
-    batchVisionStart.setAttribute('aria-disabled', 'true');
-    batchVisionAction.dataset.ui = 'stop-batch-vision';
-    batchVisionAction.textContent = '停止识图';
+    setBatchVisionRunning(true);
     batchVisionStatus.textContent = `待识图 ${queue.length} 张`;
     batchVisionError.textContent = '';
     batchVisionError.hidden = true;
-    openModal(batchVisionDialog.id);
+    // 批次共用同一组选项，以字段 ID 校验模型结果，避免逐张重建索引。
     const categories = ['待整理', ...CATEGORIES.map(({ name }) => name)];
     const parts = currentPartCategories().map(({ id, name }) => [id, name]);
     const singleParts = new Set(parts.map(([id]) => id));
+    const options = { categories, parts, singleParts, categoryNames: new Set(categories) };
     const { presetPrompts } = settings;
-    let saved = 0, failed = 0, reason = '识图完成';
+    let saved = 0, partial = 0, failed = 0, reason = '识图完成';
     try {
-      for (const [index, { item, images }] of queue.entries()) {
+      for (const [index, { item, images, outfit, fields }] of queue.entries()) {
         if (signal.aborted) break;
         batchVisionStatus.textContent = `正在识图 ${index + 1}/${queue.length} · ${item.title}`;
-        const { title, desc: description, category, wearSlot, rating, tags, workshop } = item;
-        const style = !item.extra.outfitSplitParts && wearSlot !== 'outfit'
-          && (singleParts.has(wearSlot) || workshop.style === 'item-description') ? 'item-description' : 'outfit-description';
-        // 整套 Prompt 的部位是整套标记，传空的单品部位列表避免把它回填成连身。
-        const info = { prefix: 'batch', style, title, description, category, wearSlot, rating, tags,
-          slots: [], instruction: workshop.instruction, categories, parts: style === 'item-description' ? parts : [], overwrite: true };
-        let result;
+        const style = !outfit && (singleParts.has(item.wearSlot) || item.workshop.style === 'item-description')
+          ? 'item-description' : 'outfit-description';
+        let patch, missing;
         let requested = false;
         try {
-          const payload = buildVisionRequest({ images, info }, presetPrompts);
+          const info = full ? batchFullVisionInfo(item, style, options) : undefined;
+          const payload = full ? buildVisionRequest({ images, info }, presetPrompts)
+            : buildBatchFieldRequest(fields, item, images, style, options);
           requested = true;
           const reply = await requestWardrobeAI('vision', { ...payload, signal });
           if (signal.aborted) break;
@@ -12289,7 +12482,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
             requested = false;
             throw Error('服饰已变更，请重新识图。');
           }
-          result = readVisionResult(reply, info);
+          if (full) patch = batchFullVisionPatch(item, readVisionResult(reply, info));
+          else ({ patch, missing } = readBatchFieldPatch(reply, fields, options));
         } catch (error) {
           if (signal.aborted) break;
           failed++;
@@ -12303,38 +12497,48 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
           if (requested) recordWardrobeLog('warning', '一键识图', '识图请求失败或结果无法应用，已跳过该件服饰。');
           continue;
         }
-        if (!itemStore.updateItem(item.id, batchVisionPatch(item, result), { dialog: batchVisionDialog })) {
+        if (!itemStore.updateItem(item.id, patch, { dialog: batchVisionDialog })) {
           failed++;
           reason = '存档失败，已停止';
           break;
         }
         saved++;
+        if (missing?.length) {
+          partial++;
+          batchVisionError.textContent = `${item.title}：缺少有效的${missing.join('、')}，已保留原值。`;
+          batchVisionError.hidden = false;
+        }
       }
     } finally {
       batchVisionController = undefined;
-      batchVisionStart.removeAttribute('aria-disabled');
+      setBatchVisionRunning(false);
       if (signal.aborted) reason = '已停止识图';
-      const summary = `${reason}。已保存 ${saved} 张，失败 ${failed} 张，未处理 ${queue.length - saved - failed} 张。`;
-      if (batchVisionDialog.open) {
-        batchVisionStatus.textContent = summary;
-        batchVisionAction.dataset.ui = 'close-modals';
-        batchVisionAction.textContent = '关闭';
-      } else if (panel.open && !listeners.signal.aborted) showPanelNotice(summary);
+      const partialSummary = partial ? `（其中部分成功 ${partial} 张）` : '';
+      const summary = `${reason}。已保存 ${saved} 张${partialSummary}，失败 ${failed} 张，未处理 ${queue.length - saved - failed} 张。`;
+      if (batchVisionDialog.open) batchVisionStatus.textContent = summary;
+      else if (panel.open && !listeners.signal.aborted) showPanelNotice(summary);
     }
   };
 
   /**
-   * 从工具栏启动识图，先让当前详情的未保存编辑走原有确认流程。
+   * 确认面板选项后启动识图，先让当前详情的未保存编辑走原有确认流程。
    * @returns {void}
    */
   const startBatchVision = () => {
-    if (batchVisionController) return;
-    if (visionRequests.size) return showPanelNotice('请先完成当前视觉工坊生成。');
+    if (!batchVisionDialog.open || batchVisionController) return;
+    const full = batchVisionFull;
+    const selected = full ? [] : batchVisionChoices.filter(input => input.checked).map(input => input.value);
+    if (!full && !selected.length) return;
+    if (visionRequests.size) return showModalError(batchVisionDialog, '请先完成当前视觉工坊生成。');
+    const overwrite = !full && batchVisionMode.value === 'overwrite';
     /** @returns {void} 在草稿确认后读取已提交库存，以免读取刚保存前的记录。 */
     leaveInspector(() => {
-      const queue = collectBatchVisionItems(ITEMS_BY_ID.values(), currentWardrobeIds());
-      if (queue.length) void runBatchVision(queue);
-      else showPanelNotice('当前衣柜没有待识图的图片。');
+      if (!batchVisionDialog.open || batchVisionController) return;
+      clearModalToast(batchVisionDialog);
+      batchVisionError.hidden = true;
+      const queue = collectBatchVisionItems(ITEMS_BY_ID.values(), currentWardrobeIds(), selected, full, overwrite);
+      if (queue.length) void runBatchVision(queue, full);
+      else batchVisionStatus.textContent = '当前范围没有符合条件的图片。';
     });
   };
 
@@ -12723,6 +12927,12 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         break;
       case 'clear-logs':
         clearWardrobeLogs();
+        break;
+      case 'open-batch-vision':
+        openBatchVision();
+        break;
+      case 'batch-vision-tab':
+        setBatchVisionTab(el.dataset.visionTab === 'full');
         break;
       case 'start-batch-vision':
         startBatchVision();
