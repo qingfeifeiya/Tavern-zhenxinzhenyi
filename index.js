@@ -2194,7 +2194,10 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const decodeBackupImage = dataUrl => {
     const match = IMAGE_DATA.exec(dataUrl);
     if (!match) throw Error('图片不是有效的 Base64 data URL。');
-    const bytes = Uint8Array.from(P.atob(match[2]), character => character.charCodeAt(0));
+    const binary = P.atob(match[2]);
+    // 大备份的单张原图可达数十 MB。按解码长度分配缓冲区，避免把字符串经迭代器展开成临时数组。
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
     return new P.Blob([bytes], { type: match[1] });
   };
 
@@ -2796,6 +2799,14 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const PREVIOUS_POOL_FIELDS = ['poolUser', 'poolChar'];
   const VALID_RATINGS = new Set(RATINGS.map(({ key }) => key));
   const VALID_WEAR_SLOTS = new Set([...PART_LABELS.keys(), ...RESERVED_WEAR_SLOTS]);
+  const OUTFIT_MANAGER_ACCESSORY_SLOTS = new Map([['鞋子', 'shoes'], ['发型', 'head']]);
+  const ADDON_CATEGORIES = new Map([
+    ['tops', ['上装', 'top']], ['bottoms', ['下装', 'bottom']], ['dresses', ['连衣裙', 'dress']],
+    ['coats', ['外套', 'outer']], ['underwear', ['内衣', 'inner']], ['socks', ['袜子', 'socks']],
+    ['shoes', ['鞋子', 'shoes']], ['accessories', ['配饰', 'accessory']], ['outfits', ['套装', 'dress']],
+    ['other', ['其他', '']],
+  ]);
+  const ADDON_RATINGS = new Map([['unrated', null], ['sfw', 'SFW'], ['nsfw', 'R18']]);
 
   /** 判断导入边界收到的值是否为 JSON 对象。 */
   const isBackupObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -2911,18 +2922,118 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   };
 
   /**
-   * 读取 v1 或 v2 的备份内容，把结构问题逐条记入导入报告。
-   * @param {unknown} data JSON 解码结果。
+   * 转换外部服饰的公共字段。暂用来源标识查重和识别文件内的重复记录，新增时再分配库存 ID。
+   * @param {unknown} source 外部文件中的一条服饰。
+   * @param {string} wardrobeId 按来源格式和文件名生成的目标衣柜 ID。
+   * @param {string} kind 来源记录类型。
+   * @returns {object} 可交给原生备份校验的公共字段。
+   */
+  const readExternalBackupItem = (source, wardrobeId, kind) => {
+    if (!isBackupObject(source) || typeof source.id !== 'string' || !source.id.trim()
+      || typeof source.name !== 'string' || !source.name.trim()) {
+      throw Error('缺少有效的单品 ID 或名称。');
+    }
+    const { id, name, description = '', favorite = false } = source;
+    return { id: `${wardrobeId}:${kind}:${encodeURIComponent(id)}`, wardrobeId, title: name, desc: description, fav: favorite };
+  };
+
+  /**
+   * 根据外部 JSON 的格式标记建立衣柜，并提供逐条转换函数，使坏记录沿用原生导入报告。
+   * @param {unknown} source JSON 解码结果。
+   * @param {string|undefined} fileName 直接导入的 JSON 文件名。
+   * @param {object} report 导入报告，用于记录无效的外部标签。
+   * @returns {object|undefined} 原生备份外层结构与记录转换函数。
+   */
+  const readExternalWardrobeBackup = (source, fileName, report) => {
+    if (typeof fileName !== 'string' || !isBackupObject(source)) return;
+    const isOutfitManager = source.format === undefined && source.type === 'user';
+    const isAddon = source.format === 'tw-wardrobe' && source.version === 1;
+    if (!isOutfitManager && !isAddon) return;
+    const name = fileName.replace(/\.json$/i, '').trim();
+    if (!name) throw Error('无法从 JSON 文件名确定目标衣柜名称。');
+    const wardrobeId = `external:${isOutfitManager ? 'outfit-manager' : 'tw-wardrobe'}:${encodeURIComponent(name)}`;
+    const data = { format: BACKUP_FORMAT, version: BACKUP_VERSION, wardrobes: [{ id: wardrobeId, name }] };
+
+    if (isOutfitManager) {
+      const { outfits, accessories, activeIds = [] } = source;
+      if (!Array.isArray(outfits) || !Array.isArray(accessories) || !Array.isArray(activeIds)
+        || !activeIds.every(id => typeof id === 'string')) {
+        throw Error('Outfit Manager 文件的穿搭、单品或当前穿搭列表格式错误。');
+      }
+      const activeOutfits = new Set(activeIds);
+      data.items = outfits.concat(accessories);
+      /**
+       * 保留穿搭与单品的分类和原图，将来源启用状态留在附加数据中。
+       * @param {object} record 当前记录。
+       * @param {number} index 原始穿搭和单品合并后的索引。
+       * @returns {object} 可校验的原生备份单品。
+       */
+      const readRecord = (record, index) => {
+        const isOutfit = index < outfits.length;
+        const kind = isOutfit ? 'outfit' : 'accessory';
+        const item = readExternalBackupItem(record, wardrobeId, kind);
+        const { category = '', subCategory = '', sceneTag = '', imageData = '',
+          createdAt = null, kits = [], activeKitId = null } = record;
+        if (typeof subCategory !== 'string' || typeof sceneTag !== 'string') {
+          throw Error('子分类和场景标签必须是文本。');
+        }
+        const wearSlot = isOutfit ? 'dress' : OUTFIT_MANAGER_ACCESSORY_SLOTS.get(category) ?? 'accessory';
+        const tags = [...new Set([subCategory, sceneTag].filter(tag => tag.trim()))];
+        return { ...item, owner: 'User', category, wearSlot, tags, frontImg: imageData, extra: { outfitManager: {
+          kind, createdAt, kits, activeKitId, active: isOutfit && activeOutfits.has(record.id),
+        } } };
+      };
+      return { data, readRecord };
+    }
+
+    if (!Array.isArray(source.items) || !Array.isArray(source.groups)) {
+      throw Error('Tavern Wardrobe Addon 文件需要服饰和标签列表。');
+    }
+    // 每件衣服可引用多个标签，先按 ID 索引，避免为每件衣服重新遍历标签表。
+    const labelById = new Map(readBackupRecords(source.groups, '标签', report.issues).map(({ id, name }) => [id, name]));
+    data.items = source.items;
+    /**
+     * 把来源标签引用和分类枚举转换为现有画廊字段。来源分级未标注时保留空分级。
+     * @param {object} record 当前记录。
+     * @returns {object} 可校验的原生备份单品。
+     */
+    const readRecord = record => {
+      const item = readExternalBackupItem(record, wardrobeId, 'item');
+      const { category = 'other', contentRating = 'unrated', groupIds = [],
+        image = '', backImage = '', lastUsedAt = null } = record;
+      const categoryFields = ADDON_CATEGORIES.get(category);
+      if (!categoryFields) throw Error('来源服饰分类无效。');
+      if (!ADDON_RATINGS.has(contentRating)) throw Error('来源服饰分级无效。');
+      if (!Array.isArray(groupIds)) throw Error('服饰标签引用必须是数组。');
+      const tags = new Set();
+      for (const id of groupIds) {
+        const label = labelById.get(id);
+        if (label === undefined) throw Error('服饰引用了不存在的标签。');
+        tags.add(label);
+      }
+      const [categoryName, wearSlot] = categoryFields;
+      return { ...item, owner: '', category: categoryName, wearSlot, tags: [...tags], rating: ADDON_RATINGS.get(contentRating),
+        lastUsedAt, frontImg: image, backImg: backImage };
+    };
+    return { data, readRecord };
+  };
+
+  /**
+   * 读取原生备份或两种外部 JSON，把结构问题逐条记入导入报告。
+   * @param {unknown} source JSON 解码结果。
+   * @param {string} [fileName] 直接导入的 JSON 文件名，ZIP 继续使用原生备份格式。
    * @returns {object} 通过校验的记录、图片和元数据。
    */
-  const parseWardrobeBackup = data => {
+  const parseWardrobeBackup = (source, fileName) => {
+    const report = { issues: [], enums: [], migrations: [], invalidItems: 0 };
+    const external = readExternalWardrobeBackup(source, fileName, report);
+    const data = external?.data ?? source;
     if (!isBackupObject(data) || data.format !== BACKUP_FORMAT || (data.version !== 1 && data.version !== 2)
       || !Array.isArray(data.wardrobes) || !Array.isArray(data.items)
       || (Object.hasOwn(data, 'wearSlots') && !Array.isArray(data.wearSlots))
       || (Object.hasOwn(data, 'wardrobeGroups') && !Array.isArray(data.wardrobeGroups))) {
       throw Error('请选择有效的酒馆衣柜 v1 或 v2 JSON。');
     }
-    const report = { issues: [], enums: [], migrations: [], invalidItems: 0 };
     const wardrobes = readBackupRecords(data.wardrobes, '衣柜', report.issues);
     const groups = readBackupRecords(data.wardrobeGroups ?? [], '组合', report.issues).filter(group => {
       if (Array.isArray(group.wardrobeIds) && group.wardrobeIds.every(id => typeof id === 'string')) return true;
@@ -2933,8 +3044,9 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     const ids = new Set();
     const importedWearSlots = Object.hasOwn(data, 'wearSlots') ? readWearSlots(data.wearSlots) : undefined;
     const knownWearSlots = new Set([...VALID_WEAR_SLOTS, ...wearSlots, ...(importedWearSlots ?? [])]);
-    for (const [index, record] of data.items.entries()) {
+    for (const [index, raw] of data.items.entries()) {
       try {
+        const record = external ? external.readRecord(raw, index) : raw;
         if (ids.has(record?.id)) throw Error('单品 ID 在备份中重复。');
         const entry = readBackupItem(record, data.version, report, knownWearSlots);
         ids.add(entry.item.id);
@@ -2945,7 +3057,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       }
     }
     const extraTopLevel = Object.fromEntries(Object.entries(data).filter(([key]) => !BACKUP_KEYS.has(key)));
-    return { wardrobes, groups, items, wearSlots: importedWearSlots, extraTopLevel, report };
+    return { wardrobes, groups, items, wearSlots: importedWearSlots, extraTopLevel, report, isExternal: Boolean(external) };
   };
 
   /**
@@ -3011,7 +3123,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   };
 
   /**
-   * 同 ID 的服装优先匹配，其余服装在目标衣柜按名称、描述和正背面图片匹配。
+   * 优先匹配同 ID 或同来源的服装，再在目标衣柜按名称、描述和正背面图片匹配。
    * @param {object} backup 已解析的备份。
    * @param {object} current 当前库存索引。
    * @param {Map<string, string>} destinations 实际导入目标。
@@ -3020,6 +3132,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const findDuplicateGarments = async (backup, current, destinations) => {
     const incomingKeys = new Map();
     const candidates = new Map();
+    const localBySource = backup.isExternal ? new Map() : undefined;
     for (const { item } of backup.items) {
       const wardrobeId = importWardrobeId(item, destinations);
       if (!wardrobeId || !item.title) continue;
@@ -3029,6 +3142,11 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     }
     const localImageKeys = new Map();
     for (const local of current.items.values()) {
+      if (localBySource) {
+        // 来源索引独立于名称和描述。同一来源有多个副本时优先匹配最早存入库存的记录。
+        const sourceKey = local.extra?.externalImportKey;
+        if (typeof sourceKey === 'string' && !localBySource.has(sourceKey)) localBySource.set(sourceKey, local);
+      }
       const group = candidates.get(duplicateTextKey(local, local.wardrobeId));
       if (!group) continue;
       try {
@@ -3045,16 +3163,20 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     for (const { item, images } of backup.items) {
       if (!importWardrobeId(item, destinations)) continue;
       const byId = current.items.get(item.id);
+      const bySource = localBySource?.get(item.id);
+      const identityMatch = byId ?? bySource;
       const textKey = incomingKeys.get(item.id);
       const group = candidates.get(textKey);
       const imageKey = group?.size ? await duplicateImageKey(item, images) : undefined;
       const byContent = group?.get(imageKey);
-      const local = byId ?? byContent;
+      const local = identityMatch ?? byContent;
       if (local) {
         matches.set(item.id, {
           local, title: item.title || local.title || '未命名服饰',
-          sameContent: Boolean(byId
-            ? imageKey && textKey === duplicateTextKey(byId, byId.wardrobeId) && imageKey === localImageKeys.get(byId.id)
+          sameSource: Boolean(!byId && bySource),
+          sameContent: Boolean(identityMatch
+            ? imageKey && textKey === duplicateTextKey(identityMatch, identityMatch.wardrobeId)
+              && imageKey === localImageKeys.get(identityMatch.id)
             : byContent),
         });
       }
@@ -3082,6 +3204,19 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       }
     }
     return groups;
+  };
+
+  /**
+   * 为外部导入新增的服饰分配浏览器生成的 UUID v4。
+   * @returns {string} 可直接存入库存和显示在详情徽章的 UUID。
+   */
+  const createExternalItemUuid = () => {
+    const bytes = P.crypto.getRandomValues(new Uint8Array(16));
+    // 保留随机位，只覆盖 RFC 9562 规定的第 4 版和 IETF 变体位。
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+    const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
   };
 
   /**
@@ -3117,16 +3252,21 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       }
       const replaced = choice === 'overwrite' ? local : undefined;
       let id = replaced?.id ?? item.id;
-      if (local && choice === 'copy' && current.items.has(id)) {
+      if (backup.isExternal && !replaced) {
+        // 新增和保留两份都分配 UUID，覆盖继续用原 ID 维护搭配和聊天引用。
+        do { id = createExternalItemUuid(); } while (items.has(id));
+      } else if (local && choice === 'copy' && current.items.has(id)) {
         // 同 ID 的副本必须分配独立 ID，保留备份内其他单品原有的身份。
         do { id = createId('WD-'); } while (items.has(id) || incomingBackupIds.has(id));
       }
       if (id !== item.id) remappedIds.set(item.id, id);
-      const next = { ...item, id, wardrobeId: replaced?.wardrobeId ?? wardrobeId, extra: { ...replaced?.extra, ...item.extra } };
+      const extra = { ...replaced?.extra, ...item.extra };
+      if (backup.isExternal) extra.externalImportKey ??= item.id;
+      const next = { ...item, id, wardrobeId: replaced?.wardrobeId ?? wardrobeId, extra };
       items.set(id, next);
       accepted.set(id, { item: next, images, outfit: getItemOutfit(item) });
       for (const key of Object.keys(item.extra)) {
-        if (key !== 'outfitSplitParts' && key !== 'outfitSplitParentId') report.unknownItems.add(key);
+        if (key !== 'outfitSplitParts' && key !== 'outfitSplitParentId' && key !== 'externalImportKey') report.unknownItems.add(key);
       }
     }
     /** @param {string} id 备份里的关联对象。 @returns {string|null} 已导入的对象 ID。 */
@@ -11129,7 +11269,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   /**
    * 读取并解析备份文件，核对重复服装。无重复时直接导入，有重复时等待批量处理选择。
-   * @param {File} file 待读取的备份文件。
+   * @param {File} file 待读取的备份文件。外部 JSON 使用文件名确定目标衣柜。
    * @param {boolean} isZip 是否为 ZIP 数据包。
    * @returns {Promise<void>} 导入结束或已显示重复提示。
    */
@@ -11141,7 +11281,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     try {
       const text = isZip ? await readWardrobeZip(file) : await file.text();
       if (listeners.signal.aborted) return;
-      const backup = parseWardrobeBackup(JSON.parse(text.replace(/^\uFEFF/, '')));
+      const backup = parseWardrobeBackup(JSON.parse(text.replace(/^\uFEFF/, '')), isZip ? undefined : file.name);
       // 全部拒绝时保留对话框并显示解析错误，避免提交一个空衣柜后提示导入完成。
       if (backup.report.invalidItems && !backup.items.length) {
         const firstIssue = backup.report.issues.find(issue => issue.startsWith('单品第 '));
@@ -11164,8 +11304,10 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       await applyWardrobeImport();
       return;
     }
-    const { title, sameContent } = prepared.duplicates.values().next().value;
-    const reason = sameContent ? '的名称、描述和图片相同。' : '与本地服装使用同一单品 ID。';
+    const { title, sameContent, sameSource } = prepared.duplicates.values().next().value;
+    let reason = '与本地服装使用同一单品 ID。';
+    if (sameContent) reason = '的名称、描述和图片相同。';
+    else if (sameSource) reason = '与本地服装来自同一条导出记录。';
     const dupTitle = $('importDuplicateTitle');
     if (dupTitle) dupTitle.textContent = `发现 ${prepared.duplicates.size} 件重复服饰`;
     $('importDuplicateMessage').textContent = `「${title}」${reason}此选择将应用于本次所有重复项。`;
