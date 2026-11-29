@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      2.2.5
+// @version      2.2.6
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -159,9 +159,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const FAB_SIZE_MIN = 32;
   const FAB_SIZE_MAX = 96;
   const THEME_FORMAT = 'wardrobe-theme';
-  const THEME_VERSION = 1;
+  const THEME_VERSION = 2;
   const THEME_COLOR = /^#[0-9a-f]{6}$/i;
-  // 表单、存档和主题文件共用这六项。只在主色被改动时计算关联色阶，保留内置配色原有的层次。
+  const THEME_FONT = /^[^\p{C}]{1,80}$/u;
+  const THEME_STYLE_NUMBER_TYPES = {
+    scale: { min: 85, max: 120, unit: '%' },
+    pixels: { min: 0, max: 24, unit: 'px' },
+    opacity: { min: 0, max: 100, unit: '%' },
+  };
+  // 六个主色沿用旧色阶算法，旧主题可直接复用，进阶字段也能单独覆盖衣柜面板内的颜色。
   const THEME_FIELDS = [
     { key: 'background', label: '背景', property: '--z950', shades: {
       '--z925': 'color-mix(in srgb,var(--z950) 75%,var(--z900))',
@@ -188,6 +194,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     } },
     { key: 'accent', label: '强调色', property: '--accent', shades: { '--input-focus': 'var(--accent)' } },
   ];
+  const THEME_COLOR_FIELDS = new Map(THEME_FIELDS.map(field => [field.key, field]));
+  const THEME_FILE_KEYS = new Set(['format', 'version', 'name', 'base', 'colors', 'styles']);
   const DARK_THEME = {
     id: 'dark', name: '深色', base: 'dark',
     colors: { background: '#09090b', surface: '#121217', text: '#f4f4f5', muted: '#a1a1aa', border: '#292933', accent: '#38bdf8' },
@@ -198,12 +206,64 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   };
   const BUILTIN_THEMES = new Map([[DARK_THEME.id, DARK_THEME], [LIGHT_THEME.id, LIGHT_THEME]]);
 
+  // 固定字段同时决定编辑器顺序、JSON 键名和可写的 CSS 变量，悬浮球不读取这些覆盖值。
+  const THEME_STYLE_GROUPS = [
+    { label: '颜色', fields: [
+      ['subtleBackground', '分区底色', '--z925', 'color'],
+      ['raisedSurface', '突出面板底色', '--theme-raised-surface', 'color'],
+      ['hoverSurface', '悬停底色', '--z800', 'color'],
+      ['strongText', '高亮文字', '--z50', 'color'],
+      ['secondaryText', '按钮及说明文字', '--z200', 'color'],
+      ['mutedText', '次级说明文字', '--z300', 'color'],
+      ['faintText', '占位及辅助文字', '--z500', 'color'],
+      ['divider', '分隔线', '--line', 'color'],
+      ['hoverBorder', '悬停边框', '--z600', 'color'],
+      ['controlBorder', '输入框边框', '--control-border', 'color'],
+      ['focusRing', '焦点框', '--theme-focus', 'color'],
+      ['scrollbar', '滚动条滑块', '--scroll-thumb', 'color'],
+      ['tabBackground', '页签底槽', '--tab-well', 'color'],
+      ['selectedTab', '选中页签底色', '--tab-active', 'color'],
+      ['insetSurface', '内嵌区域底色', '--recessed-surface', 'color'],
+      ['gradientStart', '渐变上方', '--theme-gradient-start', 'color'],
+      ['gradientEnd', '渐变下方', '--gradient-bottom', 'color'],
+      ['primaryButtonBackground', '主按钮底色', '--theme-primary', 'color'],
+      ['primaryButtonText', '主按钮文字', '--theme-primary-text', 'color'],
+      ['primaryButtonHover', '主按钮悬停底色', '--theme-primary-hover', 'color'],
+      ['success', '成功及角色状态', '--theme-emerald', 'color'],
+      ['info', '信息及玩家状态', '--theme-sky', 'color'],
+      ['warning', '提醒及收藏', '--theme-amber', 'color'],
+      ['danger', '错误及删除', '--theme-rose', 'color'],
+      ['special', '双人状态', '--lavender', 'color'],
+      ['statusText', '状态徽章文字', '--on-state', 'color'],
+    ] },
+    { label: '字体', fields: [
+      ['fontFamily', '界面字体', '--theme-font', 'font'],
+      ['monoFontFamily', '等宽字体', '--theme-mono', 'font'],
+      ['fontScale', '字号比例（%）', '--theme-font-scale', 'scale'],
+    ] },
+    { label: '外观', fields: [
+      ['controlRadius', '控件圆角（px）', '--theme-control-radius', 'pixels'],
+      ['cardRadius', '卡片圆角（px）', '--theme-card-radius', 'pixels'],
+      ['modalRadius', '弹窗圆角（px）', '--theme-modal-radius', 'pixels'],
+      ['galleryGap', '画廊卡片间距（px）', '--theme-gallery-gap', 'pixels'],
+      ['outfitGap', '搭配槽位间距（px）', '--theme-outfit-gap', 'pixels'],
+      ['cardShadowOpacity', '卡片阴影浓度（%）', '--theme-card-shadow', 'opacity'],
+      ['modalShadowOpacity', '弹窗阴影浓度（%）', '--theme-modal-shadow', 'opacity'],
+      ['backdropColor', '弹窗遮罩颜色', '--theme-backdrop-color', 'color'],
+      ['backdropOpacity', '弹窗遮罩浓度（%）', '--theme-backdrop-opacity', 'opacity'],
+    ] },
+  ];
+  const THEME_STYLE_FIELDS = new Map(THEME_STYLE_GROUPS.flatMap(({ fields }) => fields.map(
+    ([key, label, property, type]) => [key, { label, property, type }],
+  )));
+
   /**
    * 主题记录供预览和文件交换使用。基底提供未调整的色阶和原生控件外观。
    * @typedef {object} WardrobeTheme
    * @property {string} name 用户在选择器中辨认主题的名称。
    * @property {'dark'|'light'} base 衣柜内置配色的基底。
    * @property {{background: string, surface: string, text: string, muted: string, border: string, accent: string}} colors 六项六位十六进制颜色。
+   * @property {Record<string, string|number>} [styles] 已校验的进阶样式，未填写的字段随当前基底和主色自动变化。
    */
 
   /**
@@ -1168,20 +1228,95 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
   }
 
   /**
-   * 在主题文件或存档入口校验配色，留下可直接用于 CSS 和取色器的规范字段。
+   * 在文件或表单入口规范化一项进阶样式，后续预览可直接使用已校验的值。
+   * @param {string} type 字段在主题定义中的值类型。
+   * @param {unknown} value 文件值或按控件类型转换后的输入值。
+   * @returns {string|number|null|undefined} 规范值，null 表示自动，undefined 表示输入有误。
+   */
+  function parseThemeStyleValue(type, value) {
+    if (value === null) return null;
+    if (type === 'color') {
+      return typeof value === 'string' && THEME_COLOR.test(value) ? value.toLowerCase() : undefined;
+    }
+    if (type === 'font') {
+      const name = typeof value === 'string' ? value.trim() : '';
+      return THEME_FONT.test(name) ? name : undefined;
+    }
+    const { min, max } = THEME_STYLE_NUMBER_TYPES[type];
+    return Number.isInteger(value) && value >= min && value <= max ? value : undefined;
+  }
+
+  /**
+   * 在导入时提供可定位的错误。读取历史存档时调用方可保留其余有效数据。
+   * @param {boolean} strict 是否为主动导入主题文件。
+   * @param {string} message 可以告诉用户如何修正的错误。
+   * @returns {undefined} 存档中的无效值由调用方丢弃。
+   */
+  function invalidThemeField(strict, message) {
+    if (strict) throw new Error(message);
+  }
+
+  /**
+   * 在主题文件或存档入口校验配色和进阶样式，旧存档缺失进阶字段时沿用原外观。
    * @param {unknown} raw 外部提供的主题记录。
+   * @param {boolean} [strict=false] 是否报告文件中的第一个无效字段。
    * @returns {WardrobeTheme|undefined} 可用主题，字段无效时为空。
    */
-  function readThemeRecord(raw) {
-    if (!isSettingsRecord(raw) || typeof raw.name !== 'string' || !raw.name.trim()
-      || !BUILTIN_THEMES.has(raw.base) || !isSettingsRecord(raw.colors)) return;
+  function readThemeRecord(raw, strict = false) {
+    if (!isSettingsRecord(raw) || typeof raw.name !== 'string' || !raw.name.trim()) {
+      return invalidThemeField(strict, '主题名称 name 不能为空，且须用双引号包住。');
+    }
+    if (!BUILTIN_THEMES.has(raw.base)) return invalidThemeField(strict, '基底 base 须为 dark 或 light。');
+    if (!isSettingsRecord(raw.colors)) return invalidThemeField(strict, 'colors 须包含六个常用颜色。');
+    if (strict && raw.version === THEME_VERSION) {
+      const unknownColor = Object.keys(raw.colors).find(key => !THEME_COLOR_FIELDS.has(key));
+      if (unknownColor !== undefined) throw new Error(`未知颜色字段 colors.${unknownColor}。`);
+    }
     const colors = {};
     for (const { key } of THEME_FIELDS) {
       const color = raw.colors[key];
-      if (typeof color !== 'string' || !THEME_COLOR.test(color)) return;
+      if (typeof color !== 'string' || !THEME_COLOR.test(color)) {
+        return invalidThemeField(strict, `颜色 colors.${key} 须为 #RRGGBB。`);
+      }
       colors[key] = color.toLowerCase();
     }
-    return { name: raw.name.trim(), base: raw.base, colors };
+    const theme = { name: raw.name.trim(), base: raw.base, colors };
+    if ((strict && raw.version === 1) || raw.styles === undefined) return theme;
+    if (!isSettingsRecord(raw.styles)) {
+      invalidThemeField(strict, 'styles 须为包含进阶样式的对象。');
+      return theme;
+    }
+
+    for (const [key, value] of Object.entries(raw.styles)) {
+      const field = THEME_STYLE_FIELDS.get(key);
+      if (!field) {
+        invalidThemeField(strict, `未知进阶样式字段 styles.${key}。`);
+        continue;
+      }
+      const parsed = parseThemeStyleValue(field.type, value);
+      if (parsed === undefined) {
+        invalidThemeField(strict, `进阶样式 styles.${key}（${field.label}）的值无效。`);
+      } else if (parsed !== null) {
+        // 自动值无需存储，重载后仍随基底及主色变化，旧主题的存档结构也可原样读入。
+        (theme.styles ??= {})[key] = parsed;
+      }
+    }
+    return theme;
+  }
+
+  /**
+   * 检查独立主题文件的版本和字段，只有整份主题可用时才交给预览。
+   * @param {unknown} raw JSON 解析后的主题文件内容。
+   * @returns {WardrobeTheme} 通过入口校验的主题。
+   */
+  function readThemeFile(raw) {
+    if (raw?.format !== THEME_FORMAT) throw new Error('请选择衣柜导出的主题 JSON 文件。');
+    if (raw.version !== 1 && raw.version !== THEME_VERSION) throw new Error('此主题文件版本不受支持。');
+    if (raw.version === THEME_VERSION) {
+      const extra = Object.keys(raw).find(key => !THEME_FILE_KEYS.has(key));
+      if (extra !== undefined) throw new Error(`未知主题字段 ${extra}。`);
+    }
+    return readThemeRecord(raw, true);
   }
 
   /**
@@ -3735,7 +3870,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     return `
     <dialog class="backdrop" id="${id}" aria-labelledby="${id}-title">
       <div class="modal ${cls}">
-        <div class="modal-h"><b id="${id}-title" style="font-size:13.5px">${title}</b>${headerAction ? `<div class="action-row">${headerAction}${close}</div>` : close}</div>
+        <div class="modal-h"><b id="${id}-title">${title}</b>${headerAction ? `<div class="action-row">${headerAction}${close}</div>` : close}</div>
         <div class="modal-b">${body}</div>
         <div class="modal-toast-slot">
           <div class="modal-toast">
@@ -3748,6 +3883,18 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
         ${foot ? `<div class="modal-f">${foot}</div>` : ''}
       </div>
     </dialog>`;
+  };
+
+  /**
+   * 按共用字段表生成进阶主题控件，空值让样式回到基底自动值。
+   * @param {[string, string, string, string]} field 主题字段的键、界面标签、CSS 变量和类型。
+   * @returns {string} 带原生标签的输入控件标记。
+   */
+  const themeStyleInputTpl = ([key, label, , type]) => {
+    const range = THEME_STYLE_NUMBER_TYPES[type];
+    const constraints = range ? `type="number" min="${range.min}" max="${range.max}" step="1"`
+      : `type="text" maxlength="${type === 'color' ? 7 : 80}"`;
+    return `<label>${label}<input class="inp" data-theme-style="${key}" placeholder="${type === 'color' ? '#RRGGBB' : '自动'}" autocomplete="off" ${constraints}></label>`;
   };
 
   /**
@@ -3822,7 +3969,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
    */
   const fieldTpl = (label, control, hint, id) => {
     const heading = `<label class="lbl"${id ? ` for="${id}"` : ''}>${label}</label>`;
-    return `<div class="form-group">${hint ? `<div class="row">${heading}<span class="dim" style="font-size:11px">${hint}</span></div>` : heading}${control}</div>`;
+    return `<div class="form-group">${hint ? `<div class="row">${heading}<span class="dim" style="font-size:var(--wardrobe-size-11)">${hint}</span></div>` : heading}${control}</div>`;
   };
 
   /**
@@ -4389,7 +4536,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   all:initial;
   --z950:${DARK_THEME.colors.background};--z925:#0c0c10;--z900:${DARK_THEME.colors.surface};--z850:#17171e;--z800:#1e1e26;--z700:${DARK_THEME.colors.border};--z600:#3f3f4e;
   --z500:#71717a;--z400:${DARK_THEME.colors.muted};--z300:#d4d4d8;--z200:#e4e4e7;--z100:${DARK_THEME.colors.text};--z50:#fafafa;
-  --line:#1f1f27;--accent:${DARK_THEME.colors.accent};--emerald:#34d399;--sky:#38bdf8;--amber:#fbbf24;--rose:#fb7185;--lavender:#c4b5fd;--on-state:#09090b;
+  --line:#1f1f27;--accent:${DARK_THEME.colors.accent};--base-emerald:#34d399;--base-sky:#38bdf8;--base-amber:#fbbf24;--base-rose:#fb7185;--lavender:#c4b5fd;--on-state:#09090b;
   --wardrobe-scheme:dark;--control-border:var(--z700);--input-focus:var(--z400);--scroll-thumb:#27272a;
   --tab-well:#0d0d12;--tab-active:#1c1d24;--recessed-surface:#0e0e13;--fab-surface:#0f0f14;--fab-hover:#52525b;
   --gradient-top:#18181f;--gradient-bottom:#0e0e13;--solid-hover:#fff;
@@ -4399,7 +4546,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
 :host([data-theme-base="light"]){
   --z950:${LIGHT_THEME.colors.background};--z925:#eef2f7;--z900:${LIGHT_THEME.colors.surface};--z850:#f1f5f9;--z800:#e8eef6;--z700:${LIGHT_THEME.colors.border};--z600:#5e6e82;
   --z500:#59677a;--z400:${LIGHT_THEME.colors.muted};--z300:#354357;--z200:#263349;--z100:${LIGHT_THEME.colors.text};--z50:#0f172a;
-  --line:#d4dde8;--accent:${LIGHT_THEME.colors.accent};--emerald:#06664a;--sky:#075985;--amber:#92400e;--rose:#be123c;--lavender:#6d28d9;--on-state:#fff;
+  --line:#d4dde8;--accent:${LIGHT_THEME.colors.accent};--base-emerald:#06664a;--base-sky:#075985;--base-amber:#92400e;--base-rose:#be123c;--lavender:#6d28d9;--on-state:#fff;
   --wardrobe-scheme:light;--control-border:#7c8c9f;--input-focus:var(--accent);--scroll-thumb:#8191a4;
   --tab-well:var(--z925);--tab-active:var(--z800);--recessed-surface:var(--z850);--fab-surface:var(--z900);--fab-hover:var(--z600);
   --gradient-top:var(--z850);--gradient-bottom:var(--z925);--solid-hover:var(--z50);
@@ -4408,7 +4555,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
 button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;text-align:inherit}
 input,select,textarea{font:inherit;color:inherit}
 [hidden]{display:none!important}
-:is(button,summary):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+:is(button,summary):focus-visible{outline:2px solid var(--theme-focus,var(--accent));outline-offset:-2px}
 *{scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) transparent}
 
 /* 悬浮球 */
@@ -4418,7 +4565,7 @@ input,select,textarea{font:inherit;color:inherit}
 .fab-ball{position:relative;display:grid;place-items:center;width:var(--fab-size,44px);height:var(--fab-size,44px);border-radius:14px;overflow:hidden;background:color-mix(in srgb,var(--fab-surface) 92%,transparent);border:1px solid var(--z700);color:var(--z100);box-shadow:0 10px 28px rgba(0,0,0,.65);cursor:grab;transition:border-color .15s,transform .12s;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .fab-ball:hover{border-color:var(--fab-hover);transform:scale(1.04)}
 .fab-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
-.fab-dot{position:absolute;z-index:1;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--emerald);box-shadow:0 0 8px var(--emerald)}
+.fab-dot{position:absolute;z-index:1;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--base-emerald);box-shadow:0 0 8px var(--base-emerald)}
 .fab-dot.off{background:var(--z500);box-shadow:none}
 .fab-menu{position:absolute;left:54px;bottom:0;width:186px;padding:6px;border-radius:11px;background:color-mix(in srgb,var(--fab-surface) 96%,transparent);border:1px solid var(--z700);box-shadow:0 16px 40px rgba(0,0,0,.75);display:flex;flex-direction:column;gap:4px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
 .fab-wrap.right-side .fab-menu{left:auto;right:54px}
@@ -4426,14 +4573,34 @@ input,select,textarea{font:inherit;color:inherit}
 .fab-item:hover{background:var(--z800);color:var(--solid-hover)}
 .fab-item-l{display:flex;align-items:center;gap:8px}
 .fab-error{padding:4px 10px;color:var(--z400);font-size:11px}
-.fab-badge{padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:rgba(52,211,153,.16);color:var(--emerald)}
+.fab-badge{padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:rgba(52,211,153,.16);color:var(--base-emerald)}
 .fab-badge.off{background:var(--z800);color:var(--z400)}
 
 .overlay{position:fixed;inset:0;z-index:99990;display:grid;background:rgba(0,0,0,.76);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font:13px/1.5 var(--sans);color:var(--z100)}
-.mono{font-family:var(--mono)}
+.mono{font-family:var(--panel-mono)}
 .dim{color:var(--z500)}
 .sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
-.panel{position:fixed;inset:0;display:flex;flex-direction:column;width:100%;max-width:none;height:100dvh;max-height:none;border:0;background:var(--z950);color:inherit;color-scheme:var(--wardrobe-scheme);accent-color:var(--accent);overflow:hidden}
+.panel{
+  /* 进阶主题变量从衣柜面板向下继承，悬浮球和酒馆页面继续使用原有变量。 */
+  --emerald:var(--theme-emerald,var(--base-emerald));--sky:var(--theme-sky,var(--base-sky));
+  --amber:var(--theme-amber,var(--base-amber));--rose:var(--theme-rose,var(--base-rose));
+  --panel-sans:var(--theme-font,var(--sans));--panel-mono:var(--theme-mono,var(--mono));
+  /* 保留各处原有的字号层级。主题只调整同一比例，移动端的表单仍有最小字号。 */
+  --wardrobe-size-10:calc(10px * var(--theme-font-scale,1));
+  --wardrobe-size-10-5:calc(10.5px * var(--theme-font-scale,1));
+  --wardrobe-size-11:calc(11px * var(--theme-font-scale,1));
+  --wardrobe-size-11-5:calc(11.5px * var(--theme-font-scale,1));
+  --wardrobe-size-12:calc(12px * var(--theme-font-scale,1));
+  --wardrobe-size-12-5:calc(12.5px * var(--theme-font-scale,1));
+  --wardrobe-size-13:calc(13px * var(--theme-font-scale,1));
+  --wardrobe-size-13-5:calc(13.5px * var(--theme-font-scale,1));
+  --wardrobe-size-14:calc(14px * var(--theme-font-scale,1));
+  --wardrobe-size-15:calc(15px * var(--theme-font-scale,1));
+  --wardrobe-size-16:calc(16px * var(--theme-font-scale,1));
+  --card-shadow:0 6px 18px rgb(0 0 0 / var(--theme-card-shadow,0%));
+  position:fixed;inset:0;display:flex;flex-direction:column;width:100%;max-width:none;height:100dvh;max-height:none;border:0;background:var(--z950);color:inherit;color-scheme:var(--wardrobe-scheme);accent-color:var(--accent);overflow:hidden;
+  font-family:var(--panel-sans);font-size:var(--wardrobe-size-13);
+}
 .panel:not([open]),.backdrop:not([open]){display:none}
 .panel::backdrop{background:var(--z950)}
 /* 提示在原生面板内浮于状态栏上方，避免被模态层挡住，也不拦截面板内的点击。 */
@@ -4444,33 +4611,33 @@ input,select,textarea{font:inherit;color:inherit}
 .panel[data-busy],.backdrop[data-busy]{cursor:wait}
 
 /* 基础控件 */
-.inp{width:100%;padding:7px 11px;font-size:12px;border-radius:7px;background:var(--z900);border:1px solid var(--control-border);color:var(--z100);outline:0;transition:border-color .15s,background .15s}
+.inp{width:100%;padding:7px 11px;font-size:var(--wardrobe-size-12);border-radius:var(--theme-control-radius,7px);background:var(--z900);border:1px solid var(--control-border);color:var(--z100);outline:0;transition:border-color .15s,background .15s}
 .inp::placeholder{color:var(--z500)}
 .inp:hover{border-color:var(--z600)}
 /* 聚焦只替换底色，保留选择框的下拉箭头。 */
-.inp:focus{border-color:var(--input-focus);background-color:var(--z950)}
+.inp:focus{border-color:var(--theme-focus,var(--input-focus));background-color:var(--z950)}
 textarea.inp{resize:vertical;line-height:1.6;padding:9px 12px}
 select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:pointer;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center}
 
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 12px;border-radius:7px;font-size:12px;font-weight:500;white-space:nowrap;background:var(--z900);border:1px solid var(--z700);color:var(--z200);transition:all .15s}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 12px;border-radius:var(--theme-control-radius,7px);font-size:var(--wardrobe-size-12);font-weight:500;white-space:nowrap;background:var(--z900);border:1px solid var(--z700);color:var(--z200);transition:all .15s}
 .btn:hover{background:var(--z800);border-color:var(--z600);color:var(--z50)}
 .btn.on{background:var(--z800);border-color:var(--z300);color:var(--z50)}
-.btn.solid{background:var(--z100);border-color:transparent;color:var(--z950);font-weight:600}
-.btn.solid:hover{background:var(--solid-hover)}
-.btn.emerald{background:rgba(52,211,153,.13);border-color:rgba(52,211,153,.38);color:var(--emerald)}
-.btn.sky{background:rgba(56,189,248,.13);border-color:rgba(56,189,248,.38);color:var(--sky)}
+.btn.solid{background:var(--theme-primary,var(--z100));border-color:transparent;color:var(--theme-primary-text,var(--z950));font-weight:600}
+.btn.solid:hover{background:var(--theme-primary-hover,var(--theme-primary,var(--solid-hover)))}
+.btn.emerald{background:color-mix(in srgb,var(--theme-emerald,#34d399) 13%,transparent);border-color:color-mix(in srgb,var(--theme-emerald,#34d399) 38%,transparent);color:var(--emerald)}
+.btn.sky{background:color-mix(in srgb,var(--theme-sky,#38bdf8) 13%,transparent);border-color:color-mix(in srgb,var(--theme-sky,#38bdf8) 38%,transparent);color:var(--sky)}
 .btn.ghost{background:transparent;border-color:transparent;color:var(--z400)}
 .btn.ghost:hover{background:var(--z900);color:var(--z100)}
-.btn.danger:hover,.btn.danger-solid{background:rgba(251,113,133,.15);border-color:rgba(251,113,133,.4);color:var(--rose)}
-.btn.danger-solid{background:#e11d48;border-color:transparent;color:#fff}
-.btn.sm{padding:4px 9px;font-size:11px;border-radius:6px}
+.btn.danger:hover,.btn.danger-solid{background:color-mix(in srgb,var(--theme-rose,#fb7185) 15%,transparent);border-color:color-mix(in srgb,var(--theme-rose,#fb7185) 40%,transparent);color:var(--rose)}
+.btn.danger-solid{background:var(--theme-rose,#e11d48);border-color:transparent;color:#fff}
+.btn.sm{padding:4px 9px;font-size:var(--wardrobe-size-11);border-radius:var(--theme-control-radius,6px)}
 :is(.top-r,.toolbar-r,.gallery-management) :is(.btn,.icon-btn):disabled{opacity:.45;cursor:default;pointer-events:none}
 .action-row{display:flex;gap:8px}
-.icon-btn{display:grid;place-items:center;width:30px;height:30px;border-radius:7px;color:var(--z400);border:1px solid transparent;transition:all .15s;flex:none}
+.icon-btn{display:grid;place-items:center;width:30px;height:30px;border-radius:var(--theme-control-radius,7px);color:var(--z400);border:1px solid transparent;transition:all .15s;flex:none}
 .icon-btn:hover{background:var(--z900);border-color:var(--line);color:var(--z100)}
-.icon-btn.sm{width:24px;height:24px;border-radius:5px}
-.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:5px;font:11px var(--mono);background:var(--z900);color:var(--z400);border:1px solid var(--line)}
-.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:5px;font:500 10px/1.5 var(--mono);color:var(--z100);background:color-mix(in srgb,var(--z950) 82%,transparent);border:1px solid rgba(255,255,255,.12);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.icon-btn.sm{width:24px;height:24px;border-radius:var(--theme-control-radius,5px)}
+.badge{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:5px;font:var(--wardrobe-size-11) var(--panel-mono);background:var(--z900);color:var(--z400);border:1px solid var(--line)}
+.pill{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border-radius:5px;font:500 var(--wardrobe-size-10)/1.5 var(--panel-mono);color:var(--z100);background:color-mix(in srgb,var(--z950) 82%,transparent);border:1px solid rgba(255,255,255,.12);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 .pill i,.seg i{width:6px;height:6px;border-radius:50%}
 
 /* 顶栏 */
@@ -4478,15 +4645,15 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .top-l,.top-r{display:flex;align-items:center;gap:8px;z-index:2}
 .brand{display:flex;align-items:center;gap:8px}
 .logo{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--z900);border:1px solid var(--z700);color:var(--z100)}
-.brand h1{font-size:13.5px;font-weight:600;white-space:nowrap}
+.brand h1{font-size:var(--wardrobe-size-13-5);font-weight:600;white-space:nowrap}
 .wb-switcher{display:flex;align-items:center;gap:6px;padding-left:8px;border-left:1px solid var(--line)}
 .wb-controls{display:flex;align-items:center;gap:6px;min-width:0}
-.wb-select{width:auto;min-width:142px;max-width:100%;padding:5px 26px 5px 9px;font-size:12px;font-weight:500;text-overflow:ellipsis}
+.wb-select{width:auto;min-width:142px;max-width:100%;padding:5px 26px 5px 9px;font-size:var(--wardrobe-size-12);font-weight:500;text-overflow:ellipsis}
 
 .ws-tabs{display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:9px;background:var(--tab-well);border:1px solid var(--z700)}
-.ws-tab{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;font-size:12px;color:var(--z400);transition:all .15s;white-space:nowrap}
+.ws-tab{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:var(--theme-control-radius,6px);font-size:var(--wardrobe-size-12);color:var(--z400);transition:all .15s;white-space:nowrap}
 .ws-tab:hover{color:var(--z200)}
-.ws-tab em,.owner-btn em{font:600 11px var(--mono);color:var(--z500)}
+.ws-tab em,.owner-btn em{font:600 var(--wardrobe-size-11) var(--panel-mono);color:var(--z500)}
 .ws-tab.on{background:var(--tab-active);color:var(--z50);font-weight:500;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .ws-tab.on em,.owner-btn.on em{color:var(--emerald)}
 
@@ -4495,10 +4662,10 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
   display:flex;align-items:center;gap:12px;padding:5px 14px;border-radius:9px;
   background:var(--z900);border:1px solid var(--z700);white-space:nowrap;
 }
-.pool-tag{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;color:var(--z300)}
-.pool-tag b{font-family:var(--mono);padding:1px 6px;border-radius:4px;font-size:11px}
-.pool-tag b.user{background:rgba(56,189,248,.15);color:var(--sky);border:1px solid rgba(56,189,248,.3)}
-.pool-tag b.char{background:rgba(52,211,153,.15);color:var(--emerald);border:1px solid rgba(52,211,153,.3)}
+.pool-tag{display:inline-flex;align-items:center;gap:5px;font-size:var(--wardrobe-size-11-5);color:var(--z300)}
+.pool-tag b{font-family:var(--panel-mono);padding:1px 6px;border-radius:4px;font-size:var(--wardrobe-size-11)}
+.pool-tag b.user{background:color-mix(in srgb,var(--theme-sky,#38bdf8) 15%,transparent);color:var(--sky);border:1px solid color-mix(in srgb,var(--theme-sky,#38bdf8) 30%,transparent)}
+.pool-tag b.char{background:color-mix(in srgb,var(--theme-emerald,#34d399) 15%,transparent);color:var(--emerald);border:1px solid color-mix(in srgb,var(--theme-emerald,#34d399) 30%,transparent)}
 
 /* 三栏主工作区 */
 .cols{display:grid;grid-template-columns:280px minmax(0,1fr) 440px;flex:1;min-height:0}
@@ -4506,11 +4673,11 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .side-sec{padding:12px 12px 8px}
 .side-sec + .side-sec{border-top:1px solid var(--line)}
 .owner-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:10px;background:var(--tab-well);border:1px solid var(--z700)}
-.owner-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 8px;border-radius:7px;font-size:12px;color:var(--z400);white-space:nowrap;transition:all .15s}
+.owner-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 8px;border-radius:var(--theme-control-radius,7px);font-size:var(--wardrobe-size-12);color:var(--z400);white-space:nowrap;transition:all .15s}
 .owner-btn b{font-weight:600}
 .owner-btn.on{background:var(--tab-active);color:var(--z50)}
 
-.side-h{display:flex;align-items:center;justify-content:space-between;padding:0 6px 6px;font-size:11px;font-weight:600;color:var(--z500)}
+.side-h{display:flex;align-items:center;justify-content:space-between;padding:0 6px 6px;font-size:var(--wardrobe-size-11);font-weight:600;color:var(--z500)}
 .side-h-l{display:inline-flex;align-items:center;gap:6px}
 .sec-dot{width:6px;height:6px;border-radius:50%;background:var(--z600)}
 .cat-dot{width:9px;height:9px;border-radius:3.5px;flex:none}
@@ -4525,12 +4692,12 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .category-parts{list-style:none}
 
 .nav-list{display:flex;flex-direction:column;gap:2px}
-.nav{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 10px;border-radius:7px;font-size:12px;color:var(--z400);transition:all .12s}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:6px 10px;border-radius:7px;font-size:var(--wardrobe-size-12);color:var(--z400);transition:all .12s}
 .nav:hover{background:var(--z900);color:var(--z200)}
 .nav.on{background:var(--z800);color:var(--z50);font-weight:500}
 .nav-l{display:flex;align-items:center;gap:9px;min-width:0}
 .nav-l span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.nav em{font:11px var(--mono);color:var(--z500)}
+.nav em{font:var(--wardrobe-size-11) var(--panel-mono);color:var(--z500)}
 .matrix-outfit-row{display:flex;align-items:center;gap:4px}
 .matrix-outfit-row .nav{flex:1;min-width:0}
 .matrix-outfit-row .icon-btn{flex:none;color:var(--z400)}
@@ -4542,27 +4709,27 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .search{position:relative;flex:1;min-width:200px;max-width:320px}
 .search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--z500);pointer-events:none}
 .search .inp{padding-left:32px;padding-right:42px}
-.search kbd{position:absolute;right:8px;top:50%;transform:translateY(-50%);padding:1px 5px;border-radius:4px;background:var(--z800);border:1px solid var(--z700);font:10px var(--mono);color:var(--z400)}
+.search kbd{position:absolute;right:8px;top:50%;transform:translateY(-50%);padding:1px 5px;border-radius:4px;background:var(--z800);border:1px solid var(--z700);font:var(--wardrobe-size-10) var(--panel-mono);color:var(--z400)}
 .toolbar-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.seg{display:inline-flex;align-items:center;padding:2px;border-radius:8px;background:var(--z900);border:1px solid var(--line);font-size:11px}
+.seg{display:inline-flex;align-items:center;padding:2px;border-radius:8px;background:var(--z900);border:1px solid var(--line);font-size:var(--wardrobe-size-11)}
 .seg button{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;color:var(--z400)}
 .seg button.on{background:var(--z700);color:var(--z50);font-weight:500}
 
-.subbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--z925) 75%,transparent);font-size:11px;color:var(--z500)}
+.subbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:8px 16px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--z925) 75%,transparent);font-size:var(--wardrobe-size-11);color:var(--z500)}
 .subbar-l{display:flex;align-items:center;gap:8px;flex:1 1 180px;min-width:0}
 .subbar-l b{color:var(--z200);font-weight:600;white-space:nowrap}
 .subbar-r,.gallery-management{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .subbar-r{min-width:0}
 .subbar-tags{display:flex;align-items:center;gap:5px;overflow-x:auto;flex:1;min-width:0;padding:2px 0}
-.tag-pill{display:inline-flex;align-items:center;gap:3px;padding:2px 9px;border-radius:999px;font-size:11px;white-space:nowrap;background:var(--z900);border:1px solid var(--line);color:var(--z400)}
+.tag-pill{display:inline-flex;align-items:center;gap:3px;padding:2px 9px;border-radius:999px;font-size:var(--wardrobe-size-11);white-space:nowrap;background:var(--z900);border:1px solid var(--line);color:var(--z400)}
 .tag-pill.on{background:var(--z100);border-color:var(--z100);color:var(--z950);font-weight:500}
 
 .gwrap{flex:1;overflow-y:auto;padding:14px 16px 20px;display:flex;flex-direction:column;gap:12px}
-.gwrap-bar{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:9px;background:color-mix(in srgb,var(--z900) 95%,transparent);border:1px solid var(--emerald);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.gwrap-bar{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:9px;background:color-mix(in srgb,var(--theme-raised-surface,var(--z900)) 95%,transparent);border:1px solid var(--emerald);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .gwrap-bar-l,.gwrap-bar-r{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .gwrap-bar-r :is(button,select):disabled{opacity:.45;cursor:default}
 .batch-category-form{display:flex;align-items:center;gap:4px}
-#batchCategory{width:auto;padding:4px 28px 4px 9px;font-size:11px}
+#batchCategory{width:auto;padding:4px 28px 4px 9px;font-size:var(--wardrobe-size-11)}
 /* 边框线型与颜色同时区分部分选中和全部选中，样式直接跟随读屏状态。 */
 .batch-toggle[data-ui="batch-owner-user"]{--batch-accent:var(--sky)}
 .batch-toggle[data-ui="batch-owner-char"]{--batch-accent:var(--emerald)}
@@ -4571,22 +4738,23 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .batch-toggle[aria-pressed="mixed"]{border-style:dashed}
 .batch-toggle[aria-pressed="true"]{background:color-mix(in srgb,var(--batch-accent) 16%,var(--z900))}
 .batch-toggle[data-ui="batch-fav"][aria-pressed="true"] svg{fill:currentColor}
-.batch-stat{font-size:11.5px;color:var(--z200)}
-.batch-stat b{color:var(--emerald);font-family:var(--mono)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:14px}
+.batch-stat{font-size:var(--wardrobe-size-11-5);color:var(--z200)}
+.batch-stat b{color:var(--emerald);font-family:var(--panel-mono)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:var(--theme-gallery-gap,14px)}
 
-.card-add{display:flex;flex-direction:column;justify-content:space-between;border-radius:10px;border:1.5px dashed var(--z700);background:linear-gradient(180deg,color-mix(in srgb,var(--gradient-top) 55%,transparent),color-mix(in srgb,var(--gradient-bottom) 80%,transparent));color:var(--z400);transition:all .16s;overflow:hidden;cursor:pointer}
+.card-add{display:flex;flex-direction:column;justify-content:space-between;border-radius:var(--theme-card-radius,10px);border:1.5px dashed var(--z700);background:linear-gradient(180deg,color-mix(in srgb,var(--theme-gradient-start,var(--theme-raised-surface,var(--gradient-top))) 55%,transparent),color-mix(in srgb,var(--gradient-bottom) 80%,transparent));color:var(--z400);transition:all .16s;overflow:hidden;cursor:pointer}
 .card-add:hover{border-color:var(--z400);background:var(--z900);color:var(--z100);transform:translateY(-2px)}
 .card-add-body{aspect-ratio:3/4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px;text-align:center}
 .card-add-ic{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;background:var(--z900);border:1px solid var(--z700);color:var(--z200)}
 .card-add:hover .card-add-ic{background:var(--z100);color:var(--z950)}
-.card-add-title{font-size:13px;font-weight:600;color:var(--z100)}
+.card-add-title{font-size:var(--wardrobe-size-13);font-weight:600;color:var(--z100)}
 
 /* 隔离卡片内部的布局和样式更新，卡片外部仍按内容自动定高。 */
-.card{position:relative;contain:layout style;display:flex;flex-direction:column;border-radius:10px;overflow:hidden;background:var(--z900);border:1px solid var(--line);transition:transform .15s,border-color .15s;cursor:pointer}
+.card{position:relative;contain:layout style;display:flex;flex-direction:column;border-radius:var(--theme-card-radius,10px);overflow:hidden;background:var(--z900);border:1px solid var(--line);transition:transform .15s,border-color .15s;cursor:pointer;box-shadow:var(--card-shadow)}
 .card:hover{border-color:var(--z600);transform:translateY(-2px)}
-.card.on{border-color:var(--z100);box-shadow:0 0 0 1px var(--z100)}
-.card.batch-checked{border-color:var(--emerald);box-shadow:0 0 0 1.5px var(--emerald)}
+/* 保留选中外轮廓，卡片阴影可以独立调节。 */
+.card.on{border-color:var(--z100);box-shadow:0 0 0 1px var(--z100),var(--card-shadow)}
+.card.batch-checked{border-color:var(--emerald);box-shadow:0 0 0 1.5px var(--emerald),var(--card-shadow)}
 /* 缩略图区域由比例或列表固定尺寸撑开，跳过离屏内容的布局与绘制时仍保留原尺寸。 */
 .thumb,.p-thumb{content-visibility:auto}
 .thumb{position:relative;aspect-ratio:3/4;background:var(--z950);overflow:hidden}
@@ -4599,7 +4767,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 
 .card-top{position:absolute;top:8px;left:8px;right:8px;display:flex;justify-content:space-between;align-items:flex-start;gap:6px;z-index:2;pointer-events:none}
 .card-top-l{display:flex;flex-direction:column;min-width:0;gap:4px;align-items:flex-start;pointer-events:auto}
-.eq-status{padding:2px 7px;border-radius:5px;font:700 10px/1.4 var(--sans);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+.eq-status{padding:2px 7px;border-radius:5px;font:700 var(--wardrobe-size-10)/1.4 var(--panel-sans);box-shadow:0 2px 8px rgba(0,0,0,.4)}
 .eq-status[data-owner="user"]{background:var(--sky);color:var(--on-state)}
 .eq-status[data-owner="char"]{background:var(--emerald);color:var(--on-state)}
 .eq-status[data-owner="both"]{background:var(--lavender);color:var(--on-state)}
@@ -4609,27 +4777,27 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .card.batch-checked .card-check{background:var(--emerald);border-color:var(--emerald);color:var(--on-state)}
 .card-top-r{display:flex;flex-shrink:0;align-items:center;gap:5px;pointer-events:auto}
 .fav-top-btn{display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:color-mix(in srgb,var(--z950) 82%,transparent);border:1px solid color-mix(in srgb,var(--z100) 14%,transparent);color:var(--z400)}
-.fav-top-btn.fav{color:var(--amber);border-color:rgba(251,191,36,.45);background:rgba(251,191,36,.12)}
+.fav-top-btn.fav{color:var(--amber);border-color:color-mix(in srgb,var(--theme-amber,#fbbf24) 45%,transparent);background:color-mix(in srgb,var(--theme-amber,#fbbf24) 12%,transparent)}
 .fav-top-btn.fav svg{fill:var(--amber)}
 
 .card-hover{position:absolute;inset:auto 8px 8px 8px;display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:5px;border-radius:8px;background:color-mix(in srgb,var(--z950) 90%,transparent);border:1px solid color-mix(in srgb,var(--z100) 14%,transparent);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);opacity:0;transform:translateY(6px);transition:all .16s;z-index:2}
 .card:hover .card-hover{opacity:1;transform:none}
 .card:focus-within .card-hover{opacity:1;transform:none}
-.card-hover .act-eq{display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 4px;border-radius:5px;background:var(--z800);color:var(--z200);font-size:11px;font-weight:600;border:1px solid var(--z700)}
-.card-hover .act-eq.on-user{background:rgba(56,189,248,.2);border-color:var(--sky);color:var(--sky)}
-.card-hover .act-eq.on-char{background:rgba(52,211,153,.2);border-color:var(--emerald);color:var(--emerald)}
+.card-hover .act-eq{display:flex;align-items:center;justify-content:center;gap:4px;padding:6px 4px;border-radius:5px;background:var(--z800);color:var(--z200);font-size:var(--wardrobe-size-11);font-weight:600;border:1px solid var(--z700)}
+.card-hover .act-eq.on-user{background:color-mix(in srgb,var(--theme-sky,#38bdf8) 20%,transparent);border-color:var(--sky);color:var(--sky)}
+.card-hover .act-eq.on-char{background:color-mix(in srgb,var(--theme-emerald,#34d399) 20%,transparent);border-color:var(--emerald);color:var(--emerald)}
 .card-hover .act-eq[aria-pressed="false"] svg{visibility:hidden}
 
 .cmeta{display:flex;flex-direction:column;gap:6px;padding:10px 11px;background:var(--z950);border-top:1px solid var(--line)}
-.cmeta-t{font-size:12.5px;font-weight:500;color:var(--z100);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmeta-t{font-size:var(--wardrobe-size-12-5);font-weight:500;color:var(--z100);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .cmeta-tags{display:flex;gap:4px;overflow:hidden;white-space:nowrap}
-.mini-tag{padding:1px 5px;border-radius:4px;font-size:10px;background:var(--z900);color:var(--z400);border:1px solid var(--line)}
-.cmeta-f{display:flex;justify-content:space-between;align-items:center;gap:6px;min-width:0;font-size:11px;color:var(--z500)}
+.mini-tag{padding:1px 5px;border-radius:4px;font-size:var(--wardrobe-size-10);background:var(--z900);color:var(--z400);border:1px solid var(--line)}
+.cmeta-f{display:flex;justify-content:space-between;align-items:center;gap:6px;min-width:0;font-size:var(--wardrobe-size-11);color:var(--z500)}
 .cmeta-classification{min-width:0;overflow-wrap:anywhere}
-.wear-slot-badge{flex:none;max-width:50%;padding:2px 7px;border:1px solid var(--line);border-radius:5px;background:var(--z900);color:var(--z300);font-size:10px;overflow-wrap:anywhere}
+.wear-slot-badge{flex:none;max-width:50%;padding:2px 7px;border:1px solid var(--line);border-radius:5px;background:var(--z900);color:var(--z300);font-size:var(--wardrobe-size-10);overflow-wrap:anywhere}
 
 /* 列表布局与网格共用卡片节点。 */
-.grid.list{grid-template-columns:1fr;gap:8px}
+.grid.list{grid-template-columns:1fr;gap:var(--theme-gallery-gap,8px)}
 .grid.list .card-add{flex-direction:row;align-items:center;padding:10px 14px}
 .grid.list .card-add-body{aspect-ratio:auto;flex-direction:row;padding:0;gap:12px;text-align:left}
 .grid.list .card-add-ic{width:36px;height:36px}
@@ -4654,7 +4822,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
   .insp-toggle.icon-btn{position:absolute;z-index:1;inset-block-start:7px;inset-inline-end:10px;display:grid}
   .insp-toggle[aria-expanded="true"] svg{rotate:180deg}
   .insp-toggle[aria-expanded="false"]{inset-inline-end:3px;width:36px;height:auto;gap:9px;padding:7px 0}
-  .insp-toggle[aria-expanded="false"] .insp-toggle-label{display:block;writing-mode:vertical-rl;font-size:12px;white-space:nowrap}
+  .insp-toggle[aria-expanded="false"] .insp-toggle-label{display:block;writing-mode:vertical-rl;font-size:var(--wardrobe-size-12);white-space:nowrap}
   .insp-toggle[aria-expanded="false"] + .gallery-inspector-content{display:none}
   #galleryInspector .insp-h{padding-inline-end:46px}
   #galleryInspector :is(.insp-h-l,.insp-h-r){white-space:nowrap}
@@ -4666,23 +4834,23 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .insp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;height:46px;padding:0 16px;border-bottom:1px solid var(--line);flex:none}
 .insp-h-l,.insp-h-r,.insp-f-r{display:flex;align-items:center;gap:8px}
 .insp-h .back{display:none}
-.gallery-empty{margin:0;color:var(--z400);font-size:13px}
+.gallery-empty{margin:0;color:var(--z400);font-size:var(--wardrobe-size-13)}
 .io-summary{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--z300)}
 :is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision):modal{overscroll-behavior:contain}
 :is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision)::backdrop{overflow:hidden;overscroll-behavior:contain}
-.unsaved-dot{display:inline-flex;align-items:center;gap:5px;font-size:11px;color:var(--amber)}
+.unsaved-dot{display:inline-flex;align-items:center;gap:5px;font-size:var(--wardrobe-size-11);color:var(--amber)}
 .unsaved-dot::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amber)}
 .insp-b{flex:1;overflow-y:auto;padding:14px 16px 18px;display:flex;flex-direction:column;gap:14px}
 
 .insp-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:10px;background:var(--tab-well);border:1px solid var(--z700);flex:none}
-.insp-tab{padding:7px 6px;border-radius:7px;font-size:12px;font-weight:500;color:var(--z400);text-align:center;white-space:nowrap;transition:all .15s}
+.insp-tab{padding:7px 6px;border-radius:7px;font-size:var(--wardrobe-size-12);font-weight:500;color:var(--z400);text-align:center;white-space:nowrap;transition:all .15s}
 .insp-tab:hover{color:var(--z200)}
 .insp-tab.on{background:var(--tab-active);color:var(--z50);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.45)}
 .insp-pane{display:flex;flex-direction:column;gap:15px}
 
 .hero-media{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px;border-radius:10px;background:var(--z900);border:1px solid var(--line)}
 .media-slot{display:flex;flex-direction:column;gap:7px;padding:8px;border-radius:8px;background:var(--z950);border:1px solid var(--line)}
-.slot-head{display:flex;align-items:center;justify-content:space-between;font-size:11px}
+.slot-head{display:flex;align-items:center;justify-content:space-between;font-size:var(--wardrobe-size-11)}
 .slot-head b{font-weight:600;color:var(--z200)}
 /* 中央按钮独立于缩略图的放大点击区。支持悬停的设备在鼠标移入或键盘聚焦时才显示按钮。 */
 .slot-image{position:relative}
@@ -4702,15 +4870,15 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .slot-actions .link:disabled{opacity:.45;cursor:default}
 .slot-link-field{display:grid;min-width:0}
 .slot-link-field > *{grid-area:1/1}
-.slot-url{min-width:0;font-size:11px;padding:5px 8px;border-radius:999px}
+.slot-url{min-width:0;font-size:var(--wardrobe-size-11);padding:5px 8px;border-radius:999px}
 .slot-url[aria-invalid="true"]{border-color:var(--red)}
 /* 显示名只覆盖文字层，聚焦后原输入框继续提供完整地址和编辑操作。 */
-.slot-link-name{display:flex;align-self:center;min-width:0;margin-inline:9px;color:var(--z100);font-size:11px;white-space:nowrap;pointer-events:none}
+.slot-link-name{display:flex;align-self:center;min-width:0;margin-inline:9px;color:var(--z100);font-size:var(--wardrobe-size-11);white-space:nowrap;pointer-events:none}
 .slot-link-name > :first-child{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .slot-link-name > :last-child{flex:none}
 .slot-link-field:has(.slot-link-name:not([hidden])) .slot-url:not(:focus,[aria-invalid="true"]){color:transparent}
 .slot-url:is(:focus,[aria-invalid="true"]) + .slot-link-name{visibility:hidden}
-.inspector-drop-hint{grid-column:1/-1;padding:8px;border:1px dashed var(--z700);border-radius:8px;color:var(--z400);font-size:12px;text-align:center}
+.inspector-drop-hint{grid-column:1/-1;padding:8px;border:1px dashed var(--z700);border-radius:8px;color:var(--z400);font-size:var(--wardrobe-size-12);text-align:center}
 
 .form-group{display:flex;flex-direction:column;gap:6px;min-width:0}
 .wb-binding-fields{display:flex;flex-direction:column;gap:14px;min-inline-size:0;margin:0;padding:14px}
@@ -4718,16 +4886,16 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .wb-binding-fields:disabled .tag-name:hover{color:var(--z200)}
 .two-col{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.lbl{font-size:12px;font-weight:500;color:var(--z300)}
+.lbl{font-size:var(--wardrobe-size-12);font-weight:500;color:var(--z300)}
 /* 四个分级共用一组列宽，窄面板改为两列以保留完整标签。 */
 .rating-picker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
-.rp-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 8px;border-radius:7px;font:500 11px var(--mono);background:var(--z900);border:1px solid var(--z700);color:var(--z400)}
+.rp-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 8px;border-radius:var(--theme-control-radius,7px);font:500 var(--wardrobe-size-11) var(--panel-mono);background:var(--z900);border:1px solid var(--z700);color:var(--z400)}
 .rp-btn i{width:7px;height:7px;border-radius:50%}
 .rp-btn.on{background:var(--z800);border-color:var(--z200);color:var(--z50)}
 
 .chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:7px;border-radius:7px;background:var(--z900);border:1px solid var(--z700)}
-.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:5px;font-size:11px;background:var(--z800);color:var(--z200);border:1px solid var(--z700)}
-.chip.all-chip{background:rgba(52,211,153,.12);border-color:rgba(52,211,153,.35);color:var(--emerald);font-weight:500}
+.chip{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:5px;font-size:var(--wardrobe-size-11);background:var(--z800);color:var(--z200);border:1px solid var(--z700)}
+.chip.all-chip{background:color-mix(in srgb,var(--theme-emerald,#34d399) 12%,transparent);border-color:color-mix(in srgb,var(--theme-emerald,#34d399) 35%,transparent);color:var(--emerald);font-weight:500}
 .chip button{color:var(--z500);display:grid;place-items:center}
 .chip button:hover{color:var(--z100)}
 /* 标签和常驻输入框共用一条可换行的编辑区，长标签不会撑宽详情。 */
@@ -4738,17 +4906,17 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 /* 编辑时保留标签占位，失焦关闭输入框不会挪走即将点击的相邻控件。 */
 .tag-name.is-editing{visibility:hidden}
 .tag-chip [data-tag-action="remove"]{grid-area:1/2}
-.tag-editor input{min-width:0;max-width:100%;border:0;background:transparent;color:var(--z100);font-size:11px}
-.tag-editor input:focus-visible{outline:1px solid var(--accent);outline-offset:2px;border-radius:2px}
+.tag-editor input{min-width:0;max-width:100%;border:0;background:transparent;color:var(--z100);font-size:var(--wardrobe-size-11)}
+.tag-editor input:focus-visible{outline:1px solid var(--theme-focus,var(--accent));outline-offset:2px;border-radius:2px}
 .tag-editor input::placeholder{color:var(--z400)}
 .tag-editor .tag-input{flex:1 1 112px;padding:2px 4px}
 .tag-editor .tag-edit{grid-area:1/1;width:0;min-width:100%}
 
 .ai-card{display:flex;flex-direction:column;gap:12px;padding:14px;border-radius:11px;background:var(--recessed-surface);border:1px solid var(--z700)}
 .ai-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.ai-title{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600;color:var(--z100)}
-.ai-vision-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid var(--line);font-size:12px;color:var(--z400)}
-.link{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--z400)}
+.ai-title{display:flex;align-items:center;gap:7px;font-size:var(--wardrobe-size-12-5);font-weight:600;color:var(--z100)}
+.ai-vision-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding-top:10px;border-top:1px solid var(--line);font-size:var(--wardrobe-size-12);color:var(--z400)}
+.link{display:inline-flex;align-items:center;gap:4px;font-size:var(--wardrobe-size-11);color:var(--z400)}
 .link:hover{color:var(--z50);text-decoration:underline}
 
 .insp-f{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 16px;border-top:1px solid var(--line);background:var(--z950);flex:none}
@@ -4756,21 +4924,21 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 /* 穿戴矩阵与套装预览 */
 .matrix-mid{flex:1;overflow-y:auto;padding:20px 24px;display:flex;flex-direction:column;gap:18px;background:var(--z925)}
 .matrix-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
-.matrix-head h2{font-size:15px;font-weight:600;color:var(--z100)}
+.matrix-head h2{font-size:var(--wardrobe-size-15);font-weight:600;color:var(--z100)}
 .matrix-head .action-row{flex-wrap:wrap}
 .matrix-jump{display:none}
-.matrix-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
-.m-slot{display:flex;flex-direction:column;border-radius:10px;padding:10px;background:var(--z950);border:1px solid var(--line);cursor:pointer;transition:border-color .15s,transform .15s;position:relative}
+.matrix-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--theme-outfit-gap,14px)}
+.m-slot{display:flex;flex-direction:column;border-radius:var(--theme-card-radius,10px);padding:10px;background:var(--z950);border:1px solid var(--line);cursor:pointer;transition:border-color .15s,transform .15s;position:relative;box-shadow:var(--card-shadow)}
 .m-slot:hover{border-color:var(--z400);transform:translateY(-2px)}
-.m-slot.active{border-color:rgba(52,211,153,.45)}
-.m-slot-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font:11px var(--mono);color:var(--z400);margin-bottom:8px}
+.m-slot.active{border-color:color-mix(in srgb,var(--theme-emerald,#34d399) 45%,transparent)}
+.m-slot-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font:var(--wardrobe-size-11) var(--panel-mono);color:var(--z400);margin-bottom:8px}
 .m-slot-top span{min-width:0;overflow-wrap:anywhere}
 .m-slot-top button{flex:none}
 .m-slot-body{aspect-ratio:3/4;border-radius:7px;background:var(--z900);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--z400);position:relative;overflow:hidden}
 .m-slot.empty .m-slot-body{border-style:dashed;background:color-mix(in srgb,var(--recessed-surface) 50%,transparent)}
 .m-slot-hover{position:absolute;inset:0;background:color-mix(in srgb,var(--z950) 74%,transparent);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;opacity:0;transition:opacity .15s;-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
 .m-slot:is(:hover,:focus-within) .m-slot-hover{opacity:1}
-.m-slot-foot{margin-top:9px;font-size:12px;font-weight:500;color:var(--z200);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-slot-foot{margin-top:9px;font-size:var(--wardrobe-size-12);font-weight:500;color:var(--z200);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .m-slot.empty .m-slot-foot{color:var(--z600)}
 #matrixActiveList b,#matrixActiveList small{overflow-wrap:anywhere}
 #matrixActiveList .cfg-row>div{min-width:0}
@@ -4781,15 +4949,15 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .picker-wardrobe{flex:0 1 180px;min-width:130px}
 .picker-cats{display:flex;align-items:center;gap:6px;overflow-x:auto;padding:2px 0}
 .picker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(152px,1fr));gap:12px;max-height:52dvh;overflow-y:auto;padding:4px 2px}
-.p-card{display:flex;flex-direction:column;border-radius:9px;overflow:hidden;background:var(--z900);border:1px solid var(--line);cursor:pointer;transition:all .15s;position:relative}
+.p-card{display:flex;flex-direction:column;border-radius:var(--theme-card-radius,9px);overflow:hidden;background:var(--z900);border:1px solid var(--line);cursor:pointer;transition:all .15s;position:relative;box-shadow:var(--card-shadow)}
 .p-card:hover{border-color:var(--z300);transform:translateY(-2px)}
-.p-card.equipped{border-color:var(--emerald);box-shadow:0 0 0 1.5px var(--emerald)}
+.p-card.equipped{border-color:var(--emerald);box-shadow:0 0 0 1.5px var(--emerald),var(--card-shadow)}
 .p-thumb{position:relative;aspect-ratio:3/4;background:var(--z950)}
-.p-badge{position:absolute;top:7px;left:7px;padding:2px 6px;border-radius:4px;background:var(--emerald);color:var(--on-state);font:700 10px var(--sans)}
+.p-badge{position:absolute;top:7px;left:7px;padding:2px 6px;border-radius:4px;background:var(--emerald);color:var(--on-state);font:700 var(--wardrobe-size-10) var(--panel-sans)}
 .p-meta{padding:8px 10px;display:flex;flex-direction:column;gap:4px;background:var(--z950);border-top:1px solid var(--line)}
-.p-meta b{font-size:12px;font-weight:500;color:var(--z100);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.p-meta small{font-size:11px;color:var(--z500);display:flex;justify-content:space-between}
-.p-wardrobe{font-size:11px;color:var(--z400);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p-meta b{font-size:var(--wardrobe-size-12);font-weight:500;color:var(--z100);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.p-meta small{font-size:var(--wardrobe-size-11);color:var(--z500);display:flex;justify-content:space-between}
+.p-wardrobe{font-size:var(--wardrobe-size-11);color:var(--z400);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* 两类分类共用同一套管理行，长列表由弹窗正文滚动，新增入口留在底栏。 */
 .category-modal{max-height:calc(100dvh - 32px)}
@@ -4804,7 +4972,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .cat-mgr-row .inp{padding:6px 8px}
 .gallery-tag-row{grid-template-columns:minmax(0,1fr) auto auto}
 .gallery-tag-row[data-deleted] .inp{text-decoration:line-through}
-.cat-mgr-count{min-width:36px;text-align:right;font:12px var(--mono);color:var(--z400)}
+.cat-mgr-count{min-width:36px;text-align:right;font:var(--wardrobe-size-12) var(--panel-mono);color:var(--z400)}
 .cat-mgr-count:empty{min-width:0}
 .cat-mgr-row .icon-btn:hover{color:var(--rose)}
 .cat-mgr-color{width:26px;height:26px;padding:4px;border:1px solid var(--z600);border-radius:7px;background:var(--z950);cursor:pointer}
@@ -4818,43 +4986,43 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .io-modal{width:min(640px,100%);max-height:88dvh}
 .io-home,.io-pane{display:flex;flex-direction:column;gap:12px}
 .io-tabs,.wm-tabs{display:grid;grid-template-columns:1fr 1fr;width:100%}
-.io-tabs button,.wm-tabs button{justify-content:center;gap:6px;padding:6px 10px;font-size:12px}
+.io-tabs button,.wm-tabs button{justify-content:center;gap:6px;padding:6px 10px;font-size:var(--wardrobe-size-12)}
 .io-filters{display:grid;gap:8px}
-.io-filter summary{font-size:12.5px;font-weight:500;color:var(--z100)}
+.io-filter summary{font-size:var(--wardrobe-size-12-5);font-weight:500;color:var(--z100)}
 .io-filter-head,.io-filter-meta{display:inline-flex;align-items:center;gap:8px}
-.io-filter-summary{font-size:11px;font-weight:500;color:var(--z400);padding:1px 7px;border-radius:999px;background:var(--z900);border:1px solid var(--line)}
-.io-filter-summary.has-selection{border-color:rgba(56,189,248,.35);background:rgba(56,189,248,.12);color:var(--sky)}
+.io-filter-summary{font-size:var(--wardrobe-size-11);font-weight:500;color:var(--z400);padding:1px 7px;border-radius:999px;background:var(--z900);border:1px solid var(--line)}
+.io-filter-summary.has-selection{border-color:color-mix(in srgb,var(--theme-sky,#38bdf8) 35%,transparent);background:color-mix(in srgb,var(--theme-sky,#38bdf8) 12%,transparent);color:var(--sky)}
 .io-filter-options{display:flex;flex-wrap:wrap;align-items:center;gap:6px;max-height:13.5em;overflow-y:auto;margin:0;padding:10px 14px 12px;border:0;min-inline-size:0}
-.io-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);font-size:12px;line-height:1.3;cursor:pointer;transition:border-color .15s,background .15s,color .15s;overflow-wrap:anywhere}
+.io-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);font-size:var(--wardrobe-size-12);line-height:1.3;cursor:pointer;transition:border-color .15s,background .15s,color .15s;overflow-wrap:anywhere}
 .io-chip:hover{border-color:var(--z500);color:var(--z100)}
-.io-chip:has(input:checked){border-color:var(--sky);background:rgba(56,189,248,.12);color:var(--z50);font-weight:500}
-.io-chip-master:has(input:checked){border-color:var(--emerald);background:rgba(52,211,153,.12)}
+.io-chip:has(input:checked){border-color:var(--sky);background:color-mix(in srgb,var(--theme-sky,#38bdf8) 12%,transparent);color:var(--z50);font-weight:500}
+.io-chip-master:has(input:checked){border-color:var(--emerald);background:color-mix(in srgb,var(--theme-emerald,#34d399) 12%,transparent)}
 .io-chip input{accent-color:var(--accent);flex:none}
 .io-chip-master input{accent-color:var(--emerald)}
-.io-filter-reset{margin-inline-start:auto;font-size:11px;color:var(--sky)}
+.io-filter-reset{margin-inline-start:auto;font-size:var(--wardrobe-size-11);color:var(--sky)}
 .io-compression{cursor:pointer}
-.io-count{font-size:12px;font-weight:500;color:var(--z200)}
+.io-count{font-size:var(--wardrobe-size-12);font-weight:500;color:var(--z200)}
 .io-count.is-warning{color:var(--amber)}
 .io-export-bar .btn:disabled{opacity:.45;cursor:not-allowed;pointer-events:none}
 .io-acts{display:flex;flex-wrap:wrap;gap:8px}
 .io-image-import{display:grid;gap:10px;padding:14px}
-.io-image-import h4{font-size:13.5px;font-weight:600;color:var(--z100)}
+.io-image-import h4{font-size:var(--wardrobe-size-13-5);font-weight:600;color:var(--z100)}
 .io-image-import .io-count:empty{position:absolute;width:1px;height:1px;overflow:hidden}
 .io-image-import .io-missing-list{padding:0}
-.io-dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:34px 20px;border-radius:11px;border:1.5px dashed var(--z600);background:linear-gradient(180deg,color-mix(in srgb,var(--gradient-top) 45%,transparent),color-mix(in srgb,var(--gradient-bottom) 80%,transparent));text-align:center;transition:border-color .15s,background .15s}
-.io-dropzone.dragover{border-color:var(--sky);background:rgba(56,189,248,.08)}
+.io-dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:34px 20px;border-radius:11px;border:1.5px dashed var(--z600);background:linear-gradient(180deg,color-mix(in srgb,var(--theme-gradient-start,var(--theme-raised-surface,var(--gradient-top))) 45%,transparent),color-mix(in srgb,var(--gradient-bottom) 80%,transparent));text-align:center;transition:border-color .15s,background .15s}
+.io-dropzone.dragover{border-color:var(--sky);background:color-mix(in srgb,var(--theme-sky,#38bdf8) 08%,transparent)}
 .io-drop-ic{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;background:var(--z900);border:1px solid var(--z700);color:var(--z200)}
 .io-dropzone.dragover .io-drop-ic{border-color:var(--sky);color:var(--sky)}
-.io-drop-title{font-size:13.5px;font-weight:600;color:var(--z100)}
-.io-drop-hint{font-size:11.5px;color:var(--z400)}
+.io-drop-title{font-size:var(--wardrobe-size-13-5);font-weight:600;color:var(--z100)}
+.io-drop-hint{font-size:var(--wardrobe-size-11-5);color:var(--z400)}
 .io-dropzone .io-acts{margin-top:4px;justify-content:center}
 .io-prompt-page{display:flex;flex-direction:column}
 .io-prompt-head{display:flex;align-items:flex-start;gap:12px;padding:16px}
-.io-prompt-head h4{font-size:13.5px;font-weight:600;color:var(--z100);margin-bottom:3px}
+.io-prompt-head h4{font-size:var(--wardrobe-size-13-5);font-weight:600;color:var(--z100);margin-bottom:3px}
 .io-prompt-ic{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px}
-.io-prompt-ic.warn{background:rgba(251,191,36,.14);color:var(--amber);border:1px solid rgba(251,191,36,.3)}
+.io-prompt-ic.warn{background:color-mix(in srgb,var(--theme-amber,#fbbf24) 14%,transparent);color:var(--amber);border:1px solid color-mix(in srgb,var(--theme-amber,#fbbf24) 30%,transparent)}
 .io-prompt-foot{justify-content:space-between}
-.io-missing-list{list-style:none;display:flex;flex-direction:column;gap:4px;max-height:14em;overflow-y:auto;padding:0 16px 14px;font-size:12px;color:var(--z300)}
+.io-missing-list{list-style:none;display:flex;flex-direction:column;gap:4px;max-height:14em;overflow-y:auto;padding:0 16px 14px;font-size:var(--wardrobe-size-12);color:var(--z300)}
 .io-missing-list li{padding:5px 9px;border-radius:6px;background:var(--z900);border:1px solid var(--line);overflow-wrap:anywhere}
 @media (max-width:480px){
   .io-prompt-foot{flex-direction:column;align-items:stretch}
@@ -4869,33 +5037,44 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .chat-wear[open] .chat-wear-chevron{rotate:225deg}
 /* 同一套卡片布局在窄屏自动换行，限制展开高度给画廊保留滚动空间。 */
 .chat-wear-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,272px),280px));gap:10px;padding:4px 15px 14px;max-height:35dvh;overflow:auto;overscroll-behavior:contain}
-.chat-wear-card{display:flex;align-items:center;gap:11px;min-width:0;min-height:70px;padding:8px;border:1px solid var(--line);border-radius:12px;background:var(--z925)}
+.chat-wear-card{display:flex;align-items:center;gap:11px;min-width:0;min-height:70px;padding:8px;border:1px solid var(--line);border-radius:var(--theme-card-radius,12px);background:var(--z925);box-shadow:var(--card-shadow)}
 .chat-wear-thumb{display:grid;position:relative;place-items:center;overflow:hidden;flex:none;width:40px;height:52px;border-radius:8px;background:var(--z800);color:var(--z400)}
 .chat-wear-thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .chat-wear-copy{min-width:0;overflow-wrap:anywhere;line-height:1.65;color:var(--z200)}
 .chat-wear-copy p{color:var(--z400)}
 .chat-wear.blur-r18 img[data-r18="true"]{filter:blur(14px) brightness(.85)}
 @media (hover:hover){.chat-wear.blur-r18 .chat-wear-card:hover img[data-r18="true"]{filter:none}}
-.status{display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 16px;border-top:1px solid var(--line);background:var(--z950);font-size:11px;color:var(--z500);flex:none}
+.status{display:flex;align-items:center;justify-content:space-between;height:28px;padding:0 16px;border-top:1px solid var(--line);background:var(--z950);font-size:var(--wardrobe-size-11);color:var(--z500);flex:none}
 .status-l,.status-r{display:flex;align-items:center;gap:16px}
-.backdrop{position:fixed;inset:0;display:grid;place-items:center;width:100%;height:100%;max-width:none;max-height:none;padding:16px;border:0;background:rgba(0,0,0,.74);color:inherit;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
-.modal{width:min(580px,100%);border-radius:12px;overflow:hidden;background:var(--z950);border:1px solid var(--z700);box-shadow:0 24px 64px rgba(0,0,0,.78);display:flex;flex-direction:column}
+.backdrop{position:fixed;inset:0;display:grid;place-items:center;width:100%;height:100%;max-width:none;max-height:none;padding:16px;border:0;background:color-mix(in srgb,var(--theme-backdrop-color,#000) var(--theme-backdrop-opacity,74%),transparent);color:inherit;-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
+.modal{width:min(580px,100%);border-radius:var(--theme-modal-radius,12px);overflow:hidden;background:var(--z950);border:1px solid var(--z700);box-shadow:0 24px 64px rgb(0 0 0 / var(--theme-modal-shadow,78%));display:flex;flex-direction:column}
 .modal.sm{width:min(420px,100%);max-height:calc(100dvh - 32px)}
 .modal.lg{width:min(820px,96vw);max-height:88dvh}
 /* 导入导出弹窗的筛选列表可展开，网格宽度仍需受外层留白约束。 */
 #modalIO{grid-template-columns:minmax(0,1fr)}
 #modalIO .modal{max-width:100%}
 .modal-h{display:flex;align-items:center;justify-content:space-between;height:48px;padding:0 16px;border-bottom:1px solid var(--line);flex:none}
+.modal-h>b{font-size:var(--wardrobe-size-13-5)}
 .modal-b{padding:16px;display:flex;flex-direction:column;gap:14px;overflow-y:auto}
-.theme-modal{width:min(520px,100%);max-height:calc(100dvh - 32px)}
-.theme-form{display:grid;gap:14px}
+.theme-modal{width:min(580px,100%);max-height:calc(100dvh - 32px)}
+/* 指南链接沿用标题栏操作的按钮样式和主题焦点颜色。 */
+.theme-modal .modal-h a{text-decoration:none}
+.theme-form{display:grid;gap:14px;min-width:0}
 /* 窄屏保持每个取色器的可点面积，让底栏随内容折行。 */
-.theme-colors{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.theme-colors label{display:grid;gap:5px;color:var(--z200);font-size:12px}
-.theme-colors input{width:100%;height:36px;padding:3px;border:1px solid var(--control-border);border-radius:7px;background:var(--z900);cursor:pointer}
-.theme-modal :is(button,input[type="color"]):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.theme-colors,.theme-style-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.theme-form :is(.theme-colors,.theme-style-fields) label{display:grid;align-content:start;gap:5px;min-width:0;color:var(--z200);font-size:var(--wardrobe-size-12)}
+.theme-colors input{width:100%;height:36px;padding:3px;border:1px solid var(--control-border);border-radius:var(--theme-control-radius,7px);background:var(--z900);cursor:pointer}
+.theme-modal :is(a,button,input[type="color"]):focus-visible{outline:2px solid var(--theme-focus,var(--accent));outline-offset:2px}
+.theme-advanced summary{padding-block:8px;color:var(--z100);cursor:pointer}
+.theme-advanced>p{color:var(--z400);margin-block:4px 12px}
+.theme-advanced fieldset{min-width:0;margin-block:0 10px;padding:8px;border:1px solid var(--line);border-radius:var(--theme-control-radius,7px)}
+.theme-advanced legend{padding-inline:5px;color:var(--z100);font-weight:600}
+.theme-style-fields :is(input:invalid,input[aria-invalid="true"]){border-color:var(--rose)}
 .theme-modal .modal-f,.theme-modal .action-row{flex-wrap:wrap}
-@media (max-width:460px){.theme-colors{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#modalThemeDelete:modal{overscroll-behavior:contain}
+#modalThemeDelete::backdrop{overflow:hidden;overscroll-behavior:contain}
+.theme-delete-modal .modal-b{overflow-wrap:anywhere}
+@media (max-width:460px){.theme-colors,.theme-style-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #batchVisionError{overflow-wrap:anywhere}
 /* 复用导出选项样式，窄屏也可点整块标签完成勾选。 */
 #batchVisionFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:0}
@@ -4920,7 +5099,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .jailbreak-edit{display:grid;gap:4px;align-content:center;min-height:54px;padding:8px 12px;border-radius:8px;overflow-wrap:anywhere}
 .jailbreak-edit:hover{background:var(--z900)}
 .jailbreak-row-title{font-weight:600;color:var(--z100)}
-.jailbreak-row-meta{font-size:12px;color:var(--z400)}
+.jailbreak-row-meta{font-size:var(--wardrobe-size-12);color:var(--z400)}
 .jailbreak-switch{display:grid;place-items:center;min-width:56px;min-height:48px;padding-inline:8px;cursor:pointer}
 .jailbreak-form{display:grid;gap:16px}
 .jailbreak-fields{display:grid;grid-template-columns:minmax(0,2fr) repeat(2,minmax(0,1fr));gap:10px}
@@ -4938,7 +5117,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .io-duplicates .modal-h{height:auto;padding:10px 14px 0;border:0}
 .io-duplicates .modal-h .icon-btn{display:none}
 .io-duplicates .modal-b{padding:8px 14px 12px}
-.io-duplicates .io-summary{font-size:13px;line-height:1.5}
+.io-duplicates .io-summary{font-size:var(--wardrobe-size-13);line-height:1.5}
 .io-duplicates .io-acts{margin-top:10px;justify-content:center}
 /* 气泡在滚动区外定位，字段错误就近显示，整项操作的结果显示在底栏上方。 */
 .modal-toast-slot{position:relative;z-index:1;flex:none}
@@ -4946,15 +5125,15 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .modal-toast:not([data-kind]),.modal-toast[data-offscreen]{opacity:0;pointer-events:none}
 .toast-icon,.modal-toast .toast-dismiss{display:none}
 .toast-icon{flex:none;place-items:center;width:28px;height:28px;border-radius:8px}
-.modal-toast[data-kind="error"] .toast-error{display:grid;width:20px;height:20px;border-radius:50%;background:#be123c;color:#fff}
+.modal-toast[data-kind="error"] .toast-error{display:grid;width:20px;height:20px;border-radius:50%;background:var(--theme-rose,#be123c);color:#fff}
 .modal-toast[data-kind="error"]:not([data-anchored]) .toast-dismiss{display:grid}
 .modal-toast[data-anchored]{top:var(--toast-top);bottom:auto;left:var(--toast-left);translate:none;pointer-events:none}
 .modal-toast[data-anchored]::before{content:"";position:absolute;top:-6px;left:var(--toast-arrow);width:10px;height:6px;background:var(--z300);clip-path:polygon(50% 0,100% 100%,0 100%)}
 .modal-toast[data-above]::before{top:auto;bottom:-6px;transform:rotate(180deg)}
 .modal-toast[data-kind="success"]{pointer-events:none}
-.modal-toast[data-kind="success"] .toast-success{display:grid;background:rgba(52,211,153,.12);color:var(--emerald)}
+.modal-toast[data-kind="success"] .toast-success{display:grid;background:color-mix(in srgb,var(--theme-emerald,#34d399) 12%,transparent);color:var(--emerald)}
 .toast-copy{min-width:0;overflow-wrap:anywhere;font-weight:500}
-.inp[aria-invalid="true"],.wardrobe-group-member:has(input[aria-invalid="true"]){border-color:var(--rose);box-shadow:0 0 0 2px rgba(251,113,133,.2)}
+.inp[aria-invalid="true"],.wardrobe-group-member:has(input[aria-invalid="true"]){border-color:var(--rose);box-shadow:0 0 0 2px color-mix(in srgb,var(--theme-rose,#fb7185) 20%,transparent)}
 @media (prefers-reduced-motion:no-preference){
   .modal-toast[data-kind]{animation:modal-toast-in .16s ease-out}
   @keyframes modal-toast-in{from{opacity:0;transform:translateY(-6px)}}
@@ -4969,8 +5148,8 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 /* 居中提示与缩略图共用画框，聚焦后可以把剪贴板图片粘贴到当前视图。 */
 .add-outfit-preview-frame{display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);place-items:center;color:var(--z400);text-align:center;cursor:default}
 .add-outfit-preview-frame img{object-fit:contain}
-.add-outfit-preview-frame:focus-visible{outline:2px solid var(--accent)}
-.add-outfit-preview-status{padding:4px;font-size:11px}
+.add-outfit-preview-frame:focus-visible{outline:2px solid var(--theme-focus,var(--accent))}
+.add-outfit-preview-status{padding:4px;font-size:var(--wardrobe-size-11)}
 .add-outfit-previews .slot-head{gap:4px;flex-wrap:wrap}
 .add-outfit-previews .slot-head .link:disabled{opacity:.45;cursor:default}
 /* 较窄时整组预览换到表单下方，卡片仍并排，方便对照。 */
@@ -4986,36 +5165,36 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .log-toolbar,.log-toolbar .seg,.log-head{flex-wrap:wrap}
 .log-toolbar .seg button{display:block;white-space:nowrap}
 .log-list{display:flex;flex-direction:column;gap:8px;max-height:56dvh;overflow-y:auto;margin:0;padding:0;list-style:none}
-.log-item{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border-radius:8px;background:var(--z900);border:1px solid var(--line);font-size:12px;overflow-wrap:anywhere}
-.log-head{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;font:11px var(--mono);color:var(--z400)}
-.log-tag{padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600}
-.log-tag.req{background:rgba(56,189,248,.15);color:var(--sky)}
-.log-tag.pick,.log-tag.pinned{background:rgba(52,211,153,.15);color:var(--emerald)}
-.log-tag.inj,.log-tag.warning{background:rgba(251,191,36,.15);color:var(--amber)}
-.log-tag.error{background:rgba(251,113,133,.15);color:var(--rose)}
+.log-item{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border-radius:8px;background:var(--z900);border:1px solid var(--line);font-size:var(--wardrobe-size-12);overflow-wrap:anywhere}
+.log-head{display:flex;align-items:center;justify-content:space-between;gap:4px 8px;font:var(--wardrobe-size-11) var(--panel-mono);color:var(--z400)}
+.log-tag{padding:1px 6px;border-radius:4px;font-size:var(--wardrobe-size-10);font-weight:600}
+.log-tag.req{background:color-mix(in srgb,var(--theme-sky,#38bdf8) 15%,transparent);color:var(--sky)}
+.log-tag.pick,.log-tag.pinned{background:color-mix(in srgb,var(--theme-emerald,#34d399) 15%,transparent);color:var(--emerald)}
+.log-tag.inj,.log-tag.warning{background:color-mix(in srgb,var(--theme-amber,#fbbf24) 15%,transparent);color:var(--amber)}
+.log-tag.error{background:color-mix(in srgb,var(--theme-rose,#fb7185) 15%,transparent);color:var(--rose)}
 /* 设置弹窗固定外框，只滚动当前页签内容，切换页签时底栏位置保持稳定。 */
 .settings-modal{width:min(860px,100%);height:min(680px,90dvh,calc(100dvh - 32px))}
 .settings-modal .modal-b{flex:1;min-height:0;padding:0;overflow:hidden}
 .settings-layout{display:grid;grid-template-columns:205px minmax(0,1fr);flex:1;min-height:0}
 .settings-nav{padding:12px 10px;border-right:1px solid var(--line);background:var(--z925);display:flex;flex-direction:column;gap:4px;overflow:auto}
-.s-tab{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border-radius:7px;font-size:12px;color:var(--z400)}
+.s-tab{display:flex;align-items:center;gap:8px;width:100%;padding:8px 10px;border-radius:7px;font-size:var(--wardrobe-size-12);color:var(--z400)}
 .s-tab svg{flex:none}
 .s-tab:hover{background:var(--z900);color:var(--z200)}
 .s-tab.on{background:var(--z800);color:var(--z50);font-weight:500}
 .settings-pane{min-width:0;min-height:0;padding:18px 20px;overflow-y:auto;display:flex;flex-direction:column;gap:16px}
 .settings-subtabs{align-self:flex-start;flex:none;max-width:100%;flex-wrap:wrap}
 /* 常量与含义成组换行，窄屏下仍能按顺序浏览。 */
-.role-template-variables{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--z300);font-size:11px}
+.role-template-variables{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--z300);font-size:var(--wardrobe-size-11)}
 .role-template-variables>div{display:flex;flex-wrap:wrap;gap:4px 6px}
 .role-template-variables code{color:var(--z100)}
 .cfg-group{display:flex;flex-direction:column;gap:8px;flex:none}
-.cfg-group h3{font-size:13px;font-weight:600}
-.cfg-group p{font-size:11px;color:var(--z400)}
+.cfg-group h3{font-size:var(--wardrobe-size-13);font-weight:600}
+.cfg-group p{font-size:var(--wardrobe-size-11);color:var(--z400)}
 .cfg-head,.preset-actions,.input-group,.test-bar,.test-result,.slider-wrap{display:flex;align-items:center;gap:8px}
 .cfg-head,.test-bar{justify-content:space-between;flex-wrap:wrap}
 .role-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .role-card{display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:10px;background:var(--recessed-surface);border:1px solid var(--z700)}
-.role-title{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:600}
+.role-title{display:flex;align-items:center;gap:7px;font-size:var(--wardrobe-size-12-5);font-weight:600}
 .role-card:first-child .role-title svg{color:var(--sky)}
 .role-card:last-child .role-title svg{color:var(--emerald)}
 .preset-bar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:12px 14px;border:1px solid var(--z700);border-radius:10px;background:var(--z900)}
@@ -5026,13 +5205,13 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .settings-modal > .modal-f > .action-row{margin-inline-start:auto}
 /* 预设范围和摘要都属于设置页，限制作用域以免影响其他页的表单。 */
 #paneWardrobePresets .preset-scope-grid{display:flex;flex-wrap:wrap;gap:6px}
-#paneWardrobePresets .scope-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);font-size:11.5px;cursor:pointer}
-#paneWardrobePresets .scope-chip:has(input:checked){border-color:var(--emerald);background:rgba(52,211,153,.08);color:var(--z50)}
+#paneWardrobePresets .scope-chip{display:inline-flex;align-items:center;gap:6px;padding:5px 9px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);font-size:var(--wardrobe-size-11-5);cursor:pointer}
+#paneWardrobePresets .scope-chip:has(input:checked){border-color:var(--emerald);background:color-mix(in srgb,var(--theme-emerald,#34d399) 08%,transparent);color:var(--z50)}
 #paneWardrobePresets .scope-chip input{accent-color:var(--emerald);flex:none}
 #paneWardrobePresets .test-bar{justify-content:flex-end}
-#paneWardrobePresets .snapshot-val{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--z900);color:var(--z200);font-size:11.5px}
+#paneWardrobePresets .snapshot-val{padding:3px 8px;border:1px solid var(--line);border-radius:6px;background:var(--z900);color:var(--z200);font-size:var(--wardrobe-size-11-5)}
 #wardrobePresetSummary{margin:0}
-#wardrobePresetSummary dt{font-size:12.5px;color:var(--z200)}
+#wardrobePresetSummary dt{font-size:var(--wardrobe-size-12-5);color:var(--z200)}
 #wardrobePresetSummary dd{margin:0;overflow-wrap:anywhere}
 #modalWardrobePresetExport .modal-f .action-row{width:100%;justify-content:flex-end;flex-wrap:wrap}
 .cfg-ctrl{width:290px;max-width:100%;min-width:0}
@@ -5043,7 +5222,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .fab-image-control .btn{flex:none;white-space:nowrap}
 .settings-number{width:84px;text-align:center}
 .test-bar{padding:12px 15px;border-top:1px solid var(--line);background:var(--z900)}
-.test-result{font-size:11.5px;color:var(--z400)}
+.test-result{font-size:var(--wardrobe-size-11-5);color:var(--z400)}
 .test-result i{width:8px;height:8px;border-radius:50%;background:var(--z500)}
 .test-result[data-state="pending"]{color:var(--sky)}
 .test-result[data-state="success"]{color:var(--emerald)}
@@ -5060,16 +5239,16 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .cfg-card{border-radius:10px;background:var(--recessed-surface);border:1px solid var(--z700);overflow:hidden}
 .cfg-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px}
 .cfg-row + .cfg-row{border-top:1px solid var(--line)}
-.cfg-row b{display:block;font-size:12.5px;font-weight:500;color:var(--z200)}
-.cfg-row small{display:block;margin-top:2px;font-size:11px;color:var(--z500)}
+.cfg-row b{display:block;font-size:var(--wardrobe-size-12-5);font-weight:500;color:var(--z200)}
+.cfg-row small{display:block;margin-top:2px;font-size:var(--wardrobe-size-11);color:var(--z500)}
 /* 让窄屏换行和新增标签行撑开内容卡片，由页签自身负责滚动。 */
 .settings-pane>.cfg-card{flex:none}
 #paneSendContent .cfg-ctrl{width:min(350px,100%)}
 .send-options{display:flex;flex-wrap:wrap;gap:6px}
-.send-option{display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);font-size:12px;cursor:pointer}
+.send-option{display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);font-size:var(--wardrobe-size-12);cursor:pointer}
 .send-option:has(input:checked){border-color:var(--z400);background:var(--z800);color:var(--z50)}
 .send-option input{accent-color:var(--accent);flex:none}
-.send-history{display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--z300);font-size:12px}
+.send-history{display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--z300);font-size:var(--wardrobe-size-12)}
 .send-prompt-row>.form-group{width:100%}
 .story-tag-settings{display:grid;gap:12px;padding:12px 16px}
 #storyTagRows{display:grid;gap:10px}
@@ -5078,21 +5257,21 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .story-tag-row .icon-btn{width:34px;height:34px}
 .story-tag-row .icon-btn:hover{color:var(--rose)}
 .wardrobe-manager .modal-b{gap:14px}
-.wm-tab-count{padding:1px 6px;border-radius:999px;font:600 10.5px var(--mono);background:var(--z800);color:var(--z400)}
-.wm-tabs .on .wm-tab-count{background:rgba(52,211,153,.16);color:var(--emerald)}
+.wm-tab-count{padding:1px 6px;border-radius:999px;font:600 var(--wardrobe-size-10-5) var(--panel-mono);background:var(--z800);color:var(--z400)}
+.wm-tabs .on .wm-tab-count{background:color-mix(in srgb,var(--theme-emerald,#34d399) 16%,transparent);color:var(--emerald)}
 .wm-pane{display:flex;flex-direction:column;gap:10px}
 .wm-pane-head{padding:0 2px}
-.wm-summary{font-size:11.5px}
+.wm-summary{font-size:var(--wardrobe-size-11-5)}
 .wardrobe-create{gap:8px}
 .wardrobe-row{gap:10px}
 .wardrobe-row .wardrobe-label{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;overflow-wrap:anywhere}
 .wardrobe-title-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0}
 .wardrobe-title-row svg{color:var(--z400);flex:none}
-.wardrobe-row.is-active{background:rgba(52,211,153,.04)}
+.wardrobe-row.is-active{background:color-mix(in srgb,var(--theme-emerald,#34d399) 04%,transparent)}
 .wardrobe-row.is-active .wardrobe-title-row svg{color:var(--emerald)}
-.wb-active-badge{padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:rgba(52,211,153,.14);border:1px solid rgba(52,211,153,.32);color:var(--emerald)}
+.wb-active-badge{padding:1px 6px;border-radius:4px;font-size:var(--wardrobe-size-10);font-weight:600;background:color-mix(in srgb,var(--theme-emerald,#34d399) 14%,transparent);border:1px solid color-mix(in srgb,var(--theme-emerald,#34d399) 32%,transparent);color:var(--emerald)}
 .wardrobe-member-tags{display:flex;flex-wrap:wrap;gap:4px}
-.wb-member-pill{padding:1px 7px;border-radius:5px;font-size:11px;background:var(--z900);border:1px solid var(--line);color:var(--z300)}
+.wb-member-pill{padding:1px 7px;border-radius:5px;font-size:var(--wardrobe-size-11);background:var(--z900);border:1px solid var(--line);color:var(--z300)}
 .wardrobe-rename{width:100%;align-items:center}
 .wardrobe-rename .inp{flex:1;min-width:0;padding:5px 9px}
 .wardrobe-row.is-editing .wardrobe-title-row,.wardrobe-row.is-editing .wardrobe-member-tags,.wardrobe-row.is-editing .wardrobe-actions{display:none}
@@ -5104,24 +5283,24 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .wardrobe-manager .modal-f{justify-content:space-between}
 .wardrobe-group-editor{display:flex;flex-direction:column;gap:12px;padding:14px}
 .wardrobe-group-editor-head{display:flex;align-items:center;justify-content:space-between;padding-bottom:8px;border-bottom:1px solid var(--line)}
-.wardrobe-group-editor-head b{font-size:13px;font-weight:600;color:var(--z100)}
+.wardrobe-group-editor-head b{font-size:var(--wardrobe-size-13);font-weight:600;color:var(--z100)}
 .wardrobe-group-editor-actions{justify-content:flex-end}
 .wm-empty{display:flex;flex-direction:column;align-items:center;gap:8px;padding:28px 16px;border-radius:10px;border:1px dashed var(--z700);background:var(--recessed-surface);text-align:center}
 .wm-empty-ic{display:grid;place-items:center;width:40px;height:40px;border-radius:10px;background:var(--z900);border:1px solid var(--line);color:var(--z400)}
-.wm-empty b{font-size:13px;color:var(--z200)}
-.wm-empty p{font-size:11.5px}
+.wm-empty b{font-size:var(--wardrobe-size-13);color:var(--z200)}
+.wm-empty p{font-size:var(--wardrobe-size-11-5)}
 /* 确认框叠在管理窗口上时保留列表轮廓，方便定位刚才操作的位置。 */
 #modalWardrobeDelete{background:rgba(0,0,0,.52);-webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px)}
 .wardrobe-delete .modal-b{gap:6px;overflow-wrap:anywhere}
 .wardrobe-delete .modal-f{justify-content:flex-end}
-.wardrobe-delete-summary{font-size:14px;font-weight:600}
+.wardrobe-delete-summary{font-size:var(--wardrobe-size-14);font-weight:600}
 .wardrobe-delete-choice{display:inline-flex;align-items:center;gap:8px;min-block-size:44px;align-self:flex-start;cursor:pointer}
 .wardrobe-delete-choice input{accent-color:var(--rose)}
 .wardrobe-delete-details{color:var(--z300)}
 #wardrobeList .wardrobe-row:only-child [data-ui="wardrobe-delete"]{display:none}
 .wardrobe-group-members{display:flex;flex-wrap:wrap;gap:6px}
 .wardrobe-group-member{display:inline-flex;align-items:center;min-width:0;gap:6px;padding:5px 8px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);overflow-wrap:anywhere;cursor:pointer}
-.wardrobe-group-member:has(input:checked){border-color:var(--emerald);color:var(--z50);background:rgba(52,211,153,.08)}
+.wardrobe-group-member:has(input:checked){border-color:var(--emerald);color:var(--z50);background:color-mix(in srgb,var(--theme-emerald,#34d399) 08%,transparent)}
 .wardrobe-group-member input{accent-color:var(--emerald);flex:none}
 #btnBatchMove:disabled{opacity:.5;cursor:default}
 .sw{position:relative;width:38px;height:21px;border-radius:999px;background:var(--z700);flex:none;transition:background .15s}
@@ -5129,11 +5308,11 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .sw:is(.on,:checked){background:var(--z100)}
 .sw:is(.on,:checked)::after{transform:translateX(17px);background:var(--z950)}
 input.sw{appearance:none;cursor:pointer}
-input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outline-offset:2px}
 /* 预览覆盖整个视口，图片利用标题栏下方的剩余空间等比缩放。 */
 .image-viewer{grid-template-rows:auto minmax(0,1fr);padding:0 min(16px,4vw) 12px;background:var(--z950);backdrop-filter:none;overflow:hidden}
 .image-viewer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 0}
-.image-viewer-head b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13.5px}
+.image-viewer-head b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--wardrobe-size-13-5)}
 .image-viewer-head .icon-btn{width:36px;height:36px;background:var(--z800)}
 .image-viewer-head .icon-btn:hover{background:var(--z700)}
 #lbImage{display:block;width:100%;height:100%;object-fit:contain}
@@ -5170,7 +5349,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   #wsMatrix{overflow-y:auto;grid-auto-rows:max-content;align-content:start}
   #wsMatrix .side{display:flex;max-height:180px;border-bottom:1px solid var(--line)}
   .matrix-mid{padding:14px 12px}
-  .matrix-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .matrix-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--theme-outfit-gap,8px)}
   .matrix-jump{display:inline-flex}
   .matrix-mid,#wsMatrix .insp-b{overflow:visible}
   .modal-f,.modal-f .action-row,.status-l{flex-wrap:wrap}
@@ -5201,7 +5380,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 @media (max-width:600px){
   /* 顶栏：让出刘海/状态栏，行距收紧 */
   .top{padding:calc(6px + env(safe-area-inset-top,0px)) 10px 6px;row-gap:6px}
-  .brand h1{font-size:13px}
+  .brand h1{font-size:var(--wardrobe-size-13)}
   .wb-controls{gap:6px}
   .wb-select{flex:1 1 auto;min-width:0}
   .ws-tab{min-height:34px;padding:4px 6px;gap:4px}
@@ -5211,8 +5390,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .btn.sm{min-height:32px}
   .icon-btn{width:34px;height:34px}
   .icon-btn.sm{width:30px;height:30px}
-  .inp,select.inp,textarea.inp{font-size:16px}
-  #gallerySort{font-size:16px!important;padding:3px 28px 3px 10px!important}
+  .inp,select.inp,textarea.inp{font-size:max(16px,var(--wardrobe-size-16))}
+  #gallerySort{font-size:max(16px,var(--wardrobe-size-16))!important;padding:3px 28px 3px 10px!important}
 
   /* 画廊：分类、工具栏、卡片区作为一整页滚动，不再把卡片挤成一条缝 */
   .panel:not(.detail-open) #wsGallery{display:block;overflow-y:auto;overscroll-behavior:contain}
@@ -5251,8 +5430,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .tag-pill{padding:4px 11px}
 
   /* 卡片网格：固定两列（原来 178px 的最小宽度在手机上只能放下一列） */
-  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .grid.list{grid-template-columns:minmax(0,1fr);gap:8px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--theme-gallery-gap,10px)}
+  .grid.list{grid-template-columns:minmax(0,1fr);gap:var(--theme-gallery-gap,8px)}
   .card-add-body{padding:12px}
   .cmeta{padding:8px 9px;gap:5px}
   .fav-top-btn{width:30px;height:30px}
@@ -5260,7 +5439,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   /* 触屏没有悬停，快捷归属按钮改为常驻显示 */
   @media (hover:none){
     .grid:not(.list) .card-hover{opacity:1;transform:none;inset:auto 5px 5px 5px;gap:3px;padding:3px}
-    .card-hover .act-eq{padding:6px 2px;font-size:10.5px}
+    .card-hover .act-eq{padding:6px 2px;font-size:var(--wardrobe-size-10-5)}
   }
   /* 列表模式：标题、标签、分类上下堆叠，不再左右挤在一起 */
   .grid.list .card{gap:12px;padding:8px 10px}
@@ -5286,10 +5465,10 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   .insp-h{padding:0 10px}
   .insp-b{padding:12px 12px 16px;gap:12px}
   .insp-f{padding:10px 12px;flex-wrap:wrap}
-  .insp-tab{padding:7px 2px;font-size:11.5px}
+  .insp-tab{padding:7px 2px;font-size:var(--wardrobe-size-11-5)}
   .matrix-mid{padding:12px}
   .matrix-head{gap:8px}
-  .matrix-grid{gap:8px}
+  .matrix-grid{gap:var(--theme-outfit-gap,8px)}
   .m-slot{padding:8px}
   #wsMatrix .side{max-height:160px}
 
@@ -5434,7 +5613,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
               ${actionBtn('open-gallery-tags', '管理标签', 'sm')}
               <button class="btn sm" type="button" id="btnToggleBatch" data-ui="toggle-batch-mode" aria-pressed="false" aria-controls="gwrapBar">${icon('checkSquare', 12)}批量管理</button>
             </div>
-            <select id="gallerySort" class="inp" aria-label="画廊排序" style="width:auto;padding:3px 24px 3px 8px;font-size:11px"><option value="default">默认排序</option><option value="equipped">已装备优先</option><option value="recent">最近使用优先</option><option value="title">按标题名称</option></select>
+            <select id="gallerySort" class="inp" aria-label="画廊排序" style="width:auto;padding:3px 24px 3px 8px;font-size:var(--wardrobe-size-11)"><option value="default">默认排序</option><option value="equipped">已装备优先</option><option value="recent">最近使用优先</option><option value="title">按标题名称</option></select>
             <div class="seg" role="group" aria-label="画廊视图">
               ${[['grid', '网格'], ['list', '列表']].map(([mode, label], index) =>
                 `<button type="button"${index ? '' : ' class="on"'} data-ui="view-mode" data-mode="${mode}" title="${label}模式" aria-label="${label}模式" aria-pressed="${!index}" aria-controls="grid">${icon(mode, 13)}</button>`
@@ -5487,7 +5666,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
           <div class="insp-h">
             <div class="insp-h-l">
               <button class="icon-btn back" data-ui="close-detail" aria-label="返回单品画廊">${icon('back', 16)}</button>
-              <span class="dim" style="font-size:12px;font-weight:600">服饰属性面板</span>
+              <span class="dim" style="font-size:var(--wardrobe-size-12);font-weight:600">服饰属性面板</span>
               <span class="badge" id="inspId"></span>
             </div>
             <div class="insp-h-r"><span id="inspUnsaved" class="dim" role="status">已保存</span><button type="button" id="inspFavorite" class="icon-btn sm fav-top-btn" data-ui="insp-favorite" aria-label="收藏当前服饰" aria-pressed="false">${icon('star', 15)}</button></div>
@@ -5762,7 +5941,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
            <div class="form-group">
              <div class="row">
                <span class="lbl" id="wardrobeGroupMembersTitle">包含的衣柜</span>
-               <span class="dim" id="wardrobeGroupMemberCount" style="font-size:11px"></span>
+               <span class="dim" id="wardrobeGroupMemberCount" style="font-size:var(--wardrobe-size-11)"></span>
              </div>
              <div class="wardrobe-group-members" id="wardrobeGroupMembers" role="group" aria-labelledby="wardrobeGroupMembersTitle"></div>
            </div>
@@ -5883,7 +6062,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
        </div>
        <p class="dim" id="wardrobeLogEmpty" role="status">暂无日志。</p>
        <ul class="log-list" id="wardrobeLogList" aria-label="日志记录" tabindex="0" hidden></ul>`,
-      `<span class="dim" style="font-size:11px">仅保留当前会话最近 ${WARDROBE_LOG_LIMIT} 条日志</span>${dismissBtn('关闭')}`,
+      `<span class="dim" style="font-size:var(--wardrobe-size-11)">仅保留当前会话最近 ${WARDROBE_LOG_LIMIT} 条日志</span>${dismissBtn('关闭')}`,
       'lg'
     )}
 
@@ -6044,23 +6223,44 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     ${modalTpl(
       'modalTheme',
       '主题',
-      `<form class="theme-form" id="themeForm">
+      `<form class="theme-form" id="themeForm" novalidate>
         ${fieldTpl('当前主题', '<select class="inp" id="themeSelect" autofocus></select>', '', 'themeSelect')}
         ${fieldTpl('主题名称', '<input class="inp" id="themeName" autocomplete="off">', '', 'themeName')}
         <div class="theme-colors" id="themeColors" role="group" aria-label="调色盘">
           ${THEME_FIELDS.map(({ key, label }) => `<label>${label}<input type="color" data-theme-color="${key}"></label>`).join('')}
         </div>
+        <details class="theme-advanced" id="themeAdvanced">
+          <summary>进阶样式</summary>
+          <p>留空使用自动值。颜色填写六位色号，例如 #3878A1。</p>
+          ${THEME_STYLE_GROUPS.map(({ label, fields }) =>
+            `<fieldset><legend>${label}</legend><div class="theme-style-fields">${fields.map(themeStyleInputTpl).join('')}</div></fieldset>`,
+          ).join('')}
+        </details>
         <input type="file" id="themeFile" accept=".json,application/json" hidden>
       </form>`,
       `<div class="action-row">
         ${actionBtn('import-theme', '导入', '', 'upload')}
         ${actionBtn('export-theme', '导出', '', 'download')}
+        <button class="btn danger" id="themeDelete" type="button" data-ui="delete-theme" aria-haspopup="dialog" hidden>删除主题</button>
       </div>
       <div class="action-row">
         <button class="btn" id="themeSaveAs" type="button" data-ui="save-theme-as" hidden>另存为新主题</button>
         <button class="btn solid" id="themeApply" type="submit" form="themeForm">应用</button>
       </div>`,
-      'theme-modal'
+      'theme-modal',
+      // 在另一个标签页阅读指南，保留原弹窗里的主题草稿。
+      `<a class="btn ghost sm" href="https://github.com/qingfeifeiya/Tavern-zhenxinzhenyi/blob/main/%E4%B8%BB%E9%A2%98%E8%87%AA%E5%AE%9A%E4%B9%89%E6%8C%87%E5%8D%97.md" target="_blank" rel="noopener" aria-label="指南教程（在新标签页打开）">${icon('book', 13)}指南教程</a>`
+    )}
+
+    ${modalTpl(
+      'modalThemeDelete',
+      '删除主题',
+      '<p id="themeDeleteMessage"></p>',
+      `<span></span><div class="action-row">
+        <button type="button" class="btn" data-ui="close-modals" autofocus>取消</button>
+        ${actionBtn('confirm-theme-delete', '确认删除', 'danger-solid', 'trash')}
+      </div>`,
+      'sm theme-delete-modal'
     )}
 
     ${modalTpl(
@@ -6097,7 +6297,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     ${modalTpl(
       'modalConfirm',
       '确认删除',
-      '<p id="deletePrompt" style="font-size:12.5px;color:var(--z300)"></p>',
+      '<p id="deletePrompt" style="font-size:var(--wardrobe-size-12-5);color:var(--z300)"></p>',
       `<span></span>${confirmActionsTpl('确认删除', 'danger-solid', '', 'delete-items')}`,
       'sm'
     )}
@@ -6105,7 +6305,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   </dialog>
 </div>`;
 
-  // 挂载前恢复配色，让悬浮球首次出现时就使用已保存的主题。
+  // 挂载前恢复配色。进阶样式只交给衣柜面板，悬浮球继续使用宿主上的原有配色。
+  const panelThemeStyle = sh.getElementById('panel').style;
   applySavedTheme();
   PD.body.appendChild(host);
 
@@ -9294,26 +9495,57 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   const themeNameField = themeName.closest('.form-group');
   const themeColors = $('themeColors');
   const themeColorInputs = themeColors.querySelectorAll('input');
+  const themeAdvanced = $('themeAdvanced');
+  const themeStyleInputs = [...themeAdvanced.querySelectorAll('[data-theme-style]')];
   const themeFile = $('themeFile');
   const themeApply = $('themeApply');
   const themeSaveAs = $('themeSaveAs');
+  const themeDelete = $('themeDelete');
+  const themeDeleteDialog = $('modalThemeDelete');
+  const themeDeleteMessage = $('themeDeleteMessage');
+  themeDeleteDialog.setAttribute('aria-describedby', themeDeleteMessage.id);
   let themeDraft;
 
   /**
-   * 把主题作用到衣柜宿主。移除未修改色阶的行内覆盖，以便切回内置配色。
+   * 将主色应用到宿主，进阶值只覆盖衣柜面板。没有覆盖的字段沿用所选基底。
    * @param {WardrobeTheme} theme 当前应用或预览的主题。
    * @returns {void}
    */
   function applyTheme(theme) {
     if (host.dataset.themeBase !== theme.base) host.dataset.themeBase = theme.base;
     const baseColors = BUILTIN_THEMES.get(theme.base).colors;
-    for (const { key, property, shades } of THEME_FIELDS) {
-      const color = theme.colors[key];
-      const changed = color !== baseColors[key];
-      host.style.setProperty(property, changed ? color : '');
-      // 取色器会连续触发输入，直接遍历固定色阶，避免每次预览创建键值数组或读布局。
-      for (const token in shades) host.style.setProperty(token, changed ? shades[token] : '');
+    for (const field of THEME_FIELDS) applyThemeColor(field, theme.colors[field.key], baseColors[field.key]);
+    for (const [key, field] of THEME_STYLE_FIELDS) applyThemeStyle(field, theme.styles?.[key]);
+  }
+
+  /**
+   * 更新受一项主色影响的变量。连续取色时直接遍历固定色阶，无需读取布局或重写其他主色。
+   * @param {object} field 主色的变量及关联色阶。
+   * @param {string} color 当前颜色。
+   * @param {string} baseColor 基底对应颜色，等于它时交还给 CSS 选择默认色阶。
+   * @returns {void}
+   */
+  function applyThemeColor({ property, shades }, color, baseColor) {
+    const changed = color !== baseColor;
+    host.style.setProperty(property, changed ? color : '');
+    for (const token in shades) host.style.setProperty(token, changed ? shades[token] : '');
+  }
+
+  /**
+   * 将已校验的进阶值写入面板。实时编辑只更新当前字段，切换主题时用同样的转换清除旧值。
+   * @param {object} field 进阶字段的变量和类型。
+   * @param {string|number|undefined} value 规范值，未设置时使用 CSS 的自动值。
+   * @returns {void}
+   */
+  function applyThemeStyle({ property, type }, value) {
+    let cssValue = '';
+    if (value !== undefined) {
+      // 字号作为乘数，字体作为一个本机名称。设备未安装该字体时继续使用内置字体列表。
+      if (type === 'scale') cssValue = String(value / 100);
+      else if (type === 'font') cssValue = `${JSON.stringify(value)},var(${property === '--theme-font' ? '--sans' : '--mono'})`;
+      else cssValue = `${value}${THEME_STYLE_NUMBER_TYPES[type]?.unit ?? ''}`;
     }
+    panelThemeStyle.setProperty(property, cssValue);
   }
 
   /**
@@ -9343,6 +9575,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const options = new Map(BUILTIN_THEMES);
     for (const theme of settings.theme.custom) options.set(theme.id, theme);
     themeDraft = { options };
+    themeAdvanced.open = false;
     renderThemeOptions();
     selectThemePreview(settings.theme.activeId);
     openModal(themeDialog.id);
@@ -9359,43 +9592,54 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   }
 
   /**
-   * 将所选主题复制到取色器，使调色只修改草稿并立即预览。
+   * 将所选主题复制到独立草稿，填充控件并清掉其他主题的输入错误。
    * @param {string} id 当前选项 ID。
    * @returns {void}
    */
   function selectThemePreview(id) {
     const theme = themeDraft.options.get(id);
-    themeDraft.current = { ...theme, colors: { ...theme.colors } };
+    themeDraft.current = { ...theme, colors: { ...theme.colors }, styles: { ...theme.styles } };
     themeSelect.value = id;
     themeName.value = BUILTIN_THEMES.has(id) ? `${theme.name}自定义` : theme.name;
     for (const input of themeColorInputs) input.value = theme.colors[input.dataset.themeColor];
+    for (const input of themeStyleInputs) {
+      input.value = theme.styles?.[input.dataset.themeStyle] ?? '';
+      input.setCustomValidity('');
+    }
     clearModalToast(themeDialog);
-    updateThemePreview();
+    applyTheme(theme);
+    updateThemeActions();
   }
 
   /**
-   * 根据草稿内容显示保存选项，并把配色同步到同一个衣柜宿主。
+   * 根据草稿变化显示可用操作。内置主题和未保存的导入项没有删除入口。
    * @returns {void}
    */
-  function updateThemePreview() {
+  function updateThemeActions() {
     const { current, importedId } = themeDraft;
     const builtin = BUILTIN_THEMES.get(current.id);
-    const pristine = builtin && THEME_FIELDS.every(({ key }) => current.colors[key] === builtin.colors[key]);
+    const pristine = builtin && !Object.keys(current.styles).length
+      && THEME_FIELDS.every(({ key }) => current.colors[key] === builtin.colors[key]);
     themeNameField.hidden = Boolean(pristine);
-    themeSaveAs.hidden = Boolean(builtin) || current.id === importedId;
+    themeSaveAs.hidden = themeDelete.hidden = Boolean(builtin) || current.id === importedId;
     themeApply.textContent = pristine ? '应用' : '保存并应用';
-    applyTheme(current);
   }
 
   /**
-   * 读取可保存或导出的草稿，名称为空时把焦点交还给名称输入。
-   * @returns {(WardrobeTheme & {id: string})|undefined} 当前主题，名称无效时为空。
+   * 读取已通过字段入口校验的草稿，展开并定位尚未修正的字段。
+   * @returns {(WardrobeTheme & {id: string})|undefined} 可保存或导出的主题，输入有误时为空。
    */
   function readThemePreview() {
-    const { current } = themeDraft;
+    const invalid = themeStyleInputs.find(input => !input.validity.valid);
+    if (invalid) {
+      themeAdvanced.open = true;
+      showModalError(themeDialog, invalid.validationMessage, invalid);
+      return;
+    }
+    const { styles, ...current } = themeDraft.current;
     if (themeNameField.hidden) return BUILTIN_THEMES.get(current.id);
     const name = themeName.value.trim();
-    if (name) return { ...current, name };
+    if (name) return Object.keys(styles).length ? { ...current, name, styles } : { ...current, name };
     showModalError(themeDialog, '请输入主题名称。', themeName);
   }
 
@@ -9431,14 +9675,52 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   }
 
   /**
-   * 下载当前草稿的独立配色文件。文件只含六项颜色、名称和基底，使用短数据 URL 发起下载。
+   * 用已保存的名称确认删除，暂停尚未完成的导入预览，避免确认期间切换目标。
+   * @returns {void}
+   */
+  function openThemeDelete() {
+    if (themeDelete.hidden || themeDeleteDialog.open) return;
+    const { id } = themeDraft.current;
+    const { name, base } = themeDraft.options.get(id);
+    const fallback = id === settings.theme.activeId ? `将切回「${BUILTIN_THEMES.get(base).name}」。` : '';
+    themeDraft.file = undefined;
+    themeDeleteMessage.textContent = `删除「${name}」？${fallback}`;
+    openModal(themeDeleteDialog.id);
+  }
+
+  /**
+   * 确认后写入主题库存和当前选择，保存成功之前保留原预览，失败时可重试。
+   * @returns {void}
+   */
+  function deleteTheme() {
+    if (!themeDeleteDialog.open) return;
+    const { id, base } = themeDraft.current;
+    const saved = settings.theme;
+    const activeId = saved.activeId === id ? base : saved.activeId;
+    const custom = saved.custom.filter(theme => theme.id !== id);
+    const nextSettings = { ...settings, theme: { activeId, custom } };
+    if (!persistState(themeDeleteDialog, { nextSettings })) return;
+
+    settings = nextSettings;
+    themeDraft.options.delete(id);
+    renderThemeOptions();
+    selectThemePreview(activeId);
+    closeModal(themeDeleteDialog);
+    // 删除按钮可能随新选项隐藏，把焦点送回还可操作的主题列表。
+    themeSelect.focus({ preventScroll: true });
+  }
+
+  /**
+   * 下载可编辑的主题 JSON，自动值也列出，让用户和 AI 能直接找到每个可改字段。
    * @returns {void}
    */
   function exportTheme() {
     const theme = readThemePreview();
     if (!theme) return;
     const { name, base, colors } = theme;
-    const json = JSON.stringify({ format: THEME_FORMAT, version: THEME_VERSION, name, base, colors }, null, 2);
+    const styles = {};
+    for (const key of THEME_STYLE_FIELDS.keys()) styles[key] = theme.styles?.[key] ?? null;
+    const json = JSON.stringify({ format: THEME_FORMAT, version: THEME_VERSION, name, base, colors, styles }, null, 2);
     const link = PD.createElement('a');
     link.href = `data:application/json;charset=utf-8,${encodeURIComponent(json)}`;
     link.download = 'wardrobe-theme.json';
@@ -9466,10 +9748,12 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     }
     // 关闭窗口或改选文件后，较早的读取结果不能盖掉当前预览。
     if (themeDraft !== draft || draft.file !== file) return;
-    if (raw?.format !== THEME_FORMAT) return showModalError(themeDialog, '请选择衣柜导出的主题 JSON 文件。');
-    if (raw.version !== THEME_VERSION) return showModalError(themeDialog, '此主题文件版本不受支持。');
-    const theme = readThemeRecord(raw);
-    if (!theme) return showModalError(themeDialog, '主题名称、基底或色值无效，色值须为 #RRGGBB。');
+    let theme;
+    try {
+      theme = readThemeFile(raw);
+    } catch (error) {
+      return showModalError(themeDialog, error.message);
+    }
 
     let id;
     do { id = createId('theme-'); } while (draft.options.has(id));
@@ -9486,8 +9770,38 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
    * @returns {void}
    */
   function previewThemeColor({ target }) {
-    themeDraft.current.colors[target.dataset.themeColor] = target.value;
-    updateThemePreview();
+    const key = target.dataset.themeColor;
+    const { base, colors } = themeDraft.current;
+    colors[key] = target.value;
+    applyThemeColor(THEME_COLOR_FIELDS.get(key), target.value, BUILTIN_THEMES.get(base).colors[key]);
+    updateThemeActions();
+  }
+
+  /**
+   * 校验进阶输入，未填完整时保留上一次有效预览，清空则立即恢复自动样式。
+   * @param {Event} event 进阶样式控件发出的输入事件。
+   * @returns {void}
+   */
+  function previewThemeStyle({ target }) {
+    const key = target.dataset.themeStyle;
+    const field = THEME_STYLE_FIELDS.get(key);
+    const { type, label } = field;
+    const range = THEME_STYLE_NUMBER_TYPES[type];
+    const text = target.value.trim();
+    const value = target.validity.badInput ? undefined : !text ? null : range ? target.valueAsNumber : text;
+    const parsed = parseThemeStyleValue(type, value);
+    if (parsed === undefined) {
+      const expected = range ? `${range.min}–${range.max} 的整数` : type === 'color' ? '#RRGGBB 色号' : '不超过 80 个字符的字体名称';
+      target.setCustomValidity(`${label}须填写${expected}，或留空。`);
+      return;
+    }
+
+    target.setCustomValidity('');
+    const { styles } = themeDraft.current;
+    if (parsed === null) delete styles[key];
+    else styles[key] = parsed;
+    applyThemeStyle(field, styles[key]);
+    updateThemeActions();
   }
 
   /**
@@ -9508,6 +9822,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
   themeSelect.addEventListener('change', changeThemeSelection, listenerOptions);
   themeColors.addEventListener('input', previewThemeColor, listenerOptions);
+  themeAdvanced.addEventListener('input', previewThemeStyle, listenerOptions);
   themeFile.addEventListener('change', importTheme, listenerOptions);
   $('themeForm').addEventListener('submit', submitTheme, listenerOptions);
   const jailbreakDialog = $('modalJailbreak');
@@ -13447,6 +13762,12 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       case 'save-theme-as':
         saveTheme(true);
         break;
+      case 'delete-theme':
+        openThemeDelete();
+        break;
+      case 'confirm-theme-delete':
+        deleteTheme();
+        break;
       case 'open-logs':
         e.stopPropagation();
         openWardrobeLogs();
@@ -13928,7 +14249,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     cancelGallerySearch();
     gallerySearch.value = criteria.query;
     clearPanelNotice();
-    // 外部关闭整个衣柜时先关闭设置的子弹窗，避免确认动作留到下次打开。
+    // 外部关闭整个衣柜时先关闭确认等子弹窗，避免确认动作留到下次打开。
     if (wardrobePresetExportDialog.open) closeModal(wardrobePresetExportDialog);
     if (wardrobePresetConfirmDialog.open) closeModal(wardrobePresetConfirmDialog);
     if (jailbreakDeleteDialog.open) closeModal(jailbreakDeleteDialog);
@@ -13937,6 +14258,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       closeModal(jailbreakDialog);
     }
     if (wardrobeDeleteDialog.open) closeModal(wardrobeDeleteDialog);
+    if (themeDeleteDialog.open) closeModal(themeDeleteDialog);
     closeModal();
     clearInspectorImagePreviews();
     panel.close();
@@ -14009,9 +14331,6 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   const MAIN_CHAT_ACTION = /(?:换上|穿上|改穿|换成|换回|披上|戴上|换|穿)了?/u;
   const MAIN_CHAT_QUOTED = new RegExp('^(?:' + MAIN_CHAT_QUOTE.source + ')$', 'u');
   const MAIN_CHAT_STANDALONE = /^(?:《[^》]+》|「[^」]+」)$/u;
-  const MAIN_CHAT_OBJECT_PREFIX = /(?:把[^把]*|(?:拿出|拿起|取出|挑出|选出|选中)(?:\s*[这那](?:一)?[件条套款身])?|[这那](?:一)?[件条套款身])\s*$/u;
-  const MAIN_CHAT_ACTION_CONNECTOR = /(?:那就|拿去|嘿嘿|嘻嘻|哈哈|就|也|便|先|去|试着|给)\s*$/u;
-  const MAIN_CHAT_REFERENTIAL_TAIL = /^(?:(?:[^《「“"]+的)?[这那](?:一)?[件条套款身]\s*)?(?:试试|试一下|看看(?:效果)?)?\s*(?:吧|啦)?$/u;
   const MAIN_CHAT_SUBJECT_PREFIX = /^(?:现在|立即|这轮|这次|今天|先|再|然后|接着|不过|但是|另外|请|麻烦|帮忙)\s*/u;
   const MAIN_CHAT_RECIPIENT = /^(?:让|给|帮|替|叫)\s*/u;
   const MAIN_CHAT_SUBJECT_SUFFIX = /(?:现在|今天|这轮|这次|已经|刚刚|又|再)\s*$/u;
@@ -14028,7 +14347,6 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   const MAIN_CHAT_QUANTITY = /^(?:(?:[这那]|[一两壹1]|同|另)(?:一)?[件条套顶双副只款身袭个]|(?:偏|更|稍微)?(?:一点点|稍微))\s*/u;
   const MAIN_CHAT_GENERIC_CLOTHES = /^(?:(?:另?一?[件套身]\s*)?新?(?:衣服|衣裳|服装)|个?装)$/u;
   const MAIN_CHAT_NARRATION = /^(?:了|过|梭|透|越|插|的|着|行|个话题|算)|(?:之后|以后|的时候|时的|的[我你他她人]|的样子|的照片|的姑娘|走过来|走过去|走进|走出|进屋|出门|挂在|放在|看起来|很好看|很漂亮|很合适)/u;
-  const MAIN_CHAT_MATCH_EPSILON = 1e-6;
 
   /**
    * 把非引号片段按分隔词拆开，保留被引号保护的实际卡名。
@@ -14051,13 +14369,12 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   }
 
   /**
-   * 识别聊天双方及肯定换装短句中的剧情称呼。剧情称呼留到库存匹配时确认归属。
+   * 按额外 API 原有规则提取聊天双方及剧情称呼，交给模型结合前文理解。
    * @param {string} prefix 换装动词之前的文字。
    * @param {object} context 当前玩家名和角色名。
-   * @param {boolean} [flexible] 补全动作时允许去掉连接衣名与动词的副词。
-   * @returns {{role: 'user'|'char'|''|null, wearer?: string, recipient?: boolean}|undefined} 空角色表示省略人物，剧情称呼留给点名匹配或候选筛选。
+   * @returns {{role: 'user'|'char'|''|null, wearer?: string, recipient?: boolean}|undefined} 空角色表示省略人物，具名剧情人物保留原称呼。
    */
-  function mainChatSubject(prefix, { name1, name2 }, flexible = false) {
+  function mainChatSubject(prefix, { name1, name2 }) {
     let subject = prefix.trim();
     while (MAIN_CHAT_SUBJECT_PREFIX.test(subject)) subject = subject.replace(MAIN_CHAT_SUBJECT_PREFIX, '');
     const hasRecipient = MAIN_CHAT_RECIPIENT.test(subject);
@@ -14069,19 +14386,18 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const character = normalizeMainChatName(name2 || '');
     let name = normalizeMainChatName(subject);
     while (subject && name !== player && name !== character) {
-      const suffix = flexible && MAIN_CHAT_ACTION_CONNECTOR.test(subject) ? MAIN_CHAT_ACTION_CONNECTOR : MAIN_CHAT_SUBJECT_SUFFIX;
-      if (!suffix.test(subject)) break;
-      subject = subject.replace(suffix, '').trim();
+      if (!MAIN_CHAT_SUBJECT_SUFFIX.test(subject)) break;
+      subject = subject.replace(MAIN_CHAT_SUBJECT_SUFFIX, '').trim();
       name = normalizeMainChatName(subject);
     }
-    if (!name) return flexible ? { role: hasRecipient ? null : '' } : undefined;
+    if (!name) return;
     if (subject === '我') return { role: 'user' };
     const user = name === player;
     const char = name === character;
     if (user || char) return { role: user === char ? null : user ? 'user' : 'char' };
     if (!MAIN_CHAT_ALIAS.test(subject) || MAIN_CHAT_SUBJECT_EXCLUSION.test(subject) || MAIN_CHAT_REPORTED_SUBJECT.test(subject)
       || MAIN_CHAT_INTERROGATIVE.test(subject)) return;
-    // 保留「让某人」的称呼以筛选自选候选，具体点名仍不能据此推断穿戴归属。
+    // 保留「让某人」的称呼供 requestedNames 提示，穿戴归属由额外 API 判断。
     return MAIN_CHAT_UNRESOLVED_PRONOUN.test(subject) ? { role: null } : { role: null, wearer: subject, recipient: hasRecipient };
   }
 
@@ -14114,107 +14430,22 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   }
 
   /**
-   * 查找引号与完整标题之外的换装动词，保留原始文字的主语和动词后内容。
+   * 查找引号之外的换装动词。额外 API 继续用原有语法提取请求中的具名人物。
    * @param {string} text 当前分句。
-   * @param {string} [masked] 用等长空格遮住标题后的分句，省略时只遮住引号。
-   * @returns {{index: number, prefix: string, tail: string, maskedTail: string}|undefined} 动作位置及其前后文。
+   * @returns {{prefix: string, tail: string}|undefined} 动作前后的原文。
    */
-  function mainChatAction(text, masked = text.replace(MAIN_CHAT_QUOTE, quote => ' '.repeat(quote.length))) {
-    const action = MAIN_CHAT_ACTION.exec(masked);
-    if (!action) return;
-    const end = action.index + action[0].length;
-    return { index: action.index, prefix: text.slice(0, action.index), tail: text.slice(end).trim(),
-      maskedTail: masked.slice(end).trim() };
+  function mainChatAction(text) {
+    const action = MAIN_CHAT_ACTION.exec(text.replace(MAIN_CHAT_QUOTE, quote => ' '.repeat(quote.length)));
+    if (action) return { prefix: text.slice(0, action.index), tail: text.slice(action.index + action[0].length).trim() };
   }
 
   /**
-   * 为当轮出现的完整衣名生成字面匹配器。保留未入选的标题作为解析边界，资格在选装阶段统一判断。
-   * @param {string} input 本轮玩家文字。
-   * @returns {{titles: Set<string>, pattern: RegExp}|undefined} 当轮提及的标题和识别其原文位置的表达式。
-   */
-  function mainChatMentionIndex(input) {
-    if (!MAIN_CHAT_ACTION.test(input)) return;
-    const normalized = normalizeMainChatTitle(input);
-    const titles = new Set();
-    for (const { title } of ITEMS_BY_ID.values()) {
-      const key = normalizeMainChatTitle(title);
-      if (key && normalized.includes(key)) titles.add(key);
-    }
-    if (!titles.size) return;
-    // 只编译当轮出现的标题，长标题优先，避免把同位置的短标题误认成另一件衣服。
-    const bare = [...titles].filter(title => [...title].length > 1 && !MAIN_CHAT_GENERIC_CLOTHES.test(title))
-      .sort((left, right) => right.length - left.length)
-      .map(title => Array.from(title, char => RegExp.escape(char)).join('[\\s\\p{Pd}_]*'));
-    return { titles, pattern: new RegExp([MAIN_CHAT_QUOTE.source, ...bare].join('|'), 'giu') };
-  }
-
-  /**
-   * 用同句里的完整衣名补全带修饰语或省略宾语的动作。直接点名列表仍由原有解析处理。
-   * @param {object[]} clauses 同句各分句及语气标记。
-   * @param {object} context 当前聊天双方姓名。
-   * @param {{titles: Set<string>, pattern: RegExp}} index 当轮的完整衣名索引。
-   * @returns {Map<number, object|null>} 动作分句的补全结果，空值表示衣名分句已经被该动作使用。
-   */
-  function completeMainChatTargets(clauses, context, { titles, pattern }) {
-    const completed = new Map();
-    const parts = clauses.map(({ clause, action, blocked, question }, index) => {
-      const text = clause.normalize('NFKC');
-      const mentions = [];
-      const masked = text.replace(pattern, (word, start) => {
-        const quoted = MAIN_CHAT_QUOTED.test(word);
-        const query = normalizeMainChatTitle(quoted ? word.slice(1, -1) : word);
-        if (titles.has(query)) mentions.push({ query, start, end: start + word.length, index });
-        return ' '.repeat(word.length);
-      });
-      const change = action && mainChatAction(text, masked);
-      const boundary = blocked || question || (!change && MAIN_CHAT_REPORTED_SUBJECT.test(masked));
-      return { index, mentions, change, boundary, action };
-    });
-    const anchors = parts.filter(({ action, boundary }) => action || boundary);
-    for (const [offset, part] of anchors.entries()) {
-      const { index, mentions, change, boundary } = part;
-      const followup = clauses[index + 1];
-      if (!change || boundary || MAIN_CHAT_NARRATION.test(change.maskedTail)
-        || (followup?.question && !followup.action && MAIN_CHAT_FOLLOWUP_QUESTION.test(followup.clause))) continue;
-      const { prefix, tail } = change;
-      const before = mentions.filter(({ end }) => end <= change.index);
-      if (!before.length) {
-        const direct = new Set(mainChatQueries(tail, true));
-        if (direct.has('') || mentions.some(({ query }) => direct.has(query))) continue;
-      }
-
-      let names = mentions;
-      if (!names.length && MAIN_CHAT_REFERENTIAL_TAIL.test(tail)) {
-        // 另一动作、问句或条件分句截断关联；夹在两个动作之间的衣名继续按原有列表解析。
-        const previous = anchors[offset - 1];
-        const next = anchors[offset + 1];
-        const start = previous?.action ? index : (previous?.index ?? -1) + 1;
-        const end = next?.action ? index + 1 : next?.index ?? parts.length;
-        names = parts.slice(start, end).flatMap(({ mentions }) => mentions);
-      }
-      if (!names.length) continue;
-      // 前置宾语与动作前的称呼共享分句，删除宾语后再判断实际穿戴者。
-      const subjectText = before.reduceRight((value, { start, end }) =>
-        value.slice(0, start).replace(MAIN_CHAT_OBJECT_PREFIX, '') + value.slice(end), prefix);
-      const subject = mainChatSubject(subjectText, context, true);
-      if (!subject) continue;
-      const queries = new Set(names.map(({ query }) => query));
-      completed.set(index, { ...subject, query: names[0].query, exact: true, ambiguous: queries.size > 1 });
-      for (const { index: source } of names) {
-        if (source !== index) completed.set(source, null);
-      }
-    }
-    return completed;
-  }
-
-  /**
-   * 将本轮已确认的原始玩家文字转换为逐条点名，分离问句和条件从句的作用范围。
+   * 沿用额外 API 提取 requestedNames 的语法，分离问句和条件从句的作用范围。
    * @param {string} text 玩家实际发送的文字。
    * @param {object} context 当前聊天双方姓名。
-   * @param {{titles: Set<string>, pattern: RegExp}} [mentionIndex] 指定选装用于补全的当轮衣名索引。
-   * @returns {{role: string|null, wearer?: string, recipient?: boolean, query: string, exact?: boolean, ambiguous?: boolean}[]} 按输入顺序排列的点名和自选请求。
+   * @returns {{role: string|null, wearer?: string, recipient?: boolean, query: string}[]} 按输入顺序排列的点名和自选请求。
    */
-  function readMainChatTargets(text, context, mentionIndex) {
+  function readMainChatTargets(text, context) {
     const targets = [];
     for (const sentence of splitMainChatClauses(text, MAIN_CHAT_SENTENCE_PARTS, /^[。！？!?；;\n]$/u)) {
       let pending;
@@ -14228,17 +14459,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         return { clause, question, blocked, action: mainChatAction(clause) };
       });
       const hasAction = clauses.some(({ action }) => action);
-      const completed = mentionIndex && hasAction ? completeMainChatTargets(clauses, context, mentionIndex) : undefined;
       for (const [index, { clause, question, blocked, action }] of clauses.entries()) {
-        if (completed?.has(index)) {
-          const target = completed.get(index);
-          if (target) {
-            if (pending && !pending.question) targets.push(...pending.targets);
-            pending = undefined;
-            targets.push(target);
-          }
-          continue;
-        }
         const standalone = MAIN_CHAT_QUOTED.test(clause);
         // 引号独立成句才可创建指令。在逗号列表内，后续引号继续使用本组已确认的主语。
         const standaloneStart = index === 0 && !hasAction && MAIN_CHAT_STANDALONE.test(clause);
@@ -14246,7 +14467,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         if (action || standaloneStart || blocked) {
           // 新指令或独立子句结束上一组，疑问只作用于其所属指令及目标列表。
           if (pending && !pending.question) targets.push(...pending.targets);
-          const subject = action ? mainChatSubject(action.prefix, context, Boolean(mentionIndex)) : { role: '' };
+          const subject = action ? mainChatSubject(action.prefix, context) : { role: '' };
           pending = !blocked && subject ? { subject, question, targets: [] } : undefined;
           if (!pending) continue;
         } else if (!pending || MAIN_CHAT_QUESTION_TAIL.test(clause)) {
@@ -14338,138 +14559,6 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const score = 0.55 * ordered + 0.35 * singles + 0.1 * mainChatDice(shorter, longer, 2);
     return score >= 0.72 ? score : 0;
   }
-
-  /**
-   * 从发送范围读取点名和自选资料。先确定具体点名的人物，再为其余人物分配候选。
-   * @param {string} input 本轮确认的真实用户输入。
-   * @param {object} context 本轮聊天的角色姓名。
-   * @returns {{groups: object[], outcome?: object}} 分角色结果及脱敏日志所需的计数。
-   */
-  function selectMainChatOutfits(input, context) {
-    const targets = readMainChatTargets(input, context, mainChatMentionIndex(input));
-    const groups = chatWearPeople(context).map(person => ({ ...person, targets: [] }));
-    if (!targets.length) return { groups };
-    const outcome = { matched: 0, ambiguous: 0, unmatched: 0 };
-    const byRole = selectionCandidates(context, settings.send.wardrobeScope);
-    const character = normalizeMainChatName(context.name2 || '');
-    const groupByRole = new Map(groups.map(group => [group.role, group]));
-    const candidates = [];
-    for (const group of groups) {
-      for (const item of byRole[group.role].values()) {
-        const title = normalizeMainChatTitle(item.title);
-        // 人物绑定归一化一次，点名时按剧情称呼或当前角色直接查询。
-        const boundNames = item.wbEnabled && item.boundChars.length ? new Set(item.boundChars.map(normalizeMainChatName)) : undefined;
-        candidates.push({ item, title, chars: [...title], group, boundNames });
-      }
-    }
-    const specified = new Set();
-    const choices = [];
-    for (const target of targets) {
-      const { role, query, wearer, recipient, exact, ambiguous } = target;
-      if (!query) {
-        choices.push(target);
-        continue;
-      }
-      const subject = wearer ?? groupByRole.get(role)?.wearer;
-      if (subject) specified.add(normalizeMainChatName(subject));
-      if (ambiguous || role === null && (!wearer || recipient)) {
-        if (role === '') specified.add('');
-        outcome.ambiguous++;
-        continue;
-      }
-      const alias = wearer ? normalizeMainChatName(wearer) : '';
-      const chars = [...query];
-      let best = 0;
-      let winners = [];
-      for (const candidate of candidates) {
-        if (role && role !== candidate.group.role) continue;
-        if ((alias || candidate.group.role === 'char') && candidate.boundNames && !candidate.boundNames.has(alias || character)) continue;
-        // 补全时已经识别了完整衣名，即使该卡不在候选范围内，也不能改选相似的其他卡。
-        const score = exact ? (candidate.title === query ? 4 : 0) : scoreMainChatTitle(query, chars, candidate);
-        // 用服饰反推归属时只接受全名或有效包含。模糊匹配保留给已确认的主语。
-        if (!score || (alias && score < 2)) continue;
-        if (score > best + MAIN_CHAT_MATCH_EPSILON) {
-          best = score;
-          winners = [candidate];
-        } else if (Math.abs(score - best) <= MAIN_CHAT_MATCH_EPSILON) winners.push(candidate);
-      }
-      const group = winners[0]?.group;
-      if (!group) {
-        if (role === '') specified.add('');
-        outcome.unmatched++;
-        continue;
-      }
-      if (winners.length > 2 || (winners.length === 2 && (alias || chars.length > 4 || winners[1].group !== group))) {
-        if (role === '') specified.add('');
-        outcome.ambiguous++;
-        continue;
-      }
-      specified.add(normalizeMainChatName(wearer ?? group.wearer));
-      group.targets.push({ alternatives: winners.length === 2, items: winners.map(({ item }) => item), wearer });
-    }
-    const matchedIds = new Set();
-    for (const group of groups) {
-      const explicit = new Set();
-      for (const { wearer, alternatives, items } of group.targets) {
-        if (!wearer && !alternatives) explicit.add(items[0].id);
-      }
-      const shownByWearer = new Map();
-      group.targets = group.targets.filter(({ alternatives, items, wearer }) => {
-        // 对同一穿戴者保留首次出现的资料。明确点名覆盖该人物的同分备选。
-        if (alternatives && items.some(item => explicit.has(item.id))) return false;
-        const name = normalizeMainChatName(wearer ?? group.wearer);
-        if (!shownByWearer.has(name)) shownByWearer.set(name, new Set());
-        const shown = shownByWearer.get(name);
-        if (items.every(item => shown.has(item.id))) return false;
-        for (const { id } of items) {
-          shown.add(id);
-          matchedIds.add(id);
-        }
-        return true;
-      });
-    }
-    outcome.matched = matchedIds.size;
-    if (choices.length) outcome.choice = addMainChatChoices(choices, candidates, groups, groupByRole, specified);
-    return { groups, outcome };
-  }
-
-  /**
-   * 按穿戴者读取全部合格候选。剧情称呼使用 Char 池，省略人物时分别读两方。
-   * @param {object[]} choices 没有指定衣名的换装请求。
-   * @param {object[]} candidates 已经过衣柜范围与世界书筛选的分角色候选。
-   * @param {object[]} groups 按玩家、角色排列的发送分组。
-   * @param {Map<string, object>} groupByRole 可用的角色分组。
-   * @param {Set<string>} specified 有具体点名的人物。空串表示未指定人物且无法解析归属的点名。
-   * @returns {{available: number, empty: number, unresolved: number}|undefined} 候选分组结果，全部被具体点名覆盖时为空。
-   */
-  function addMainChatChoices(choices, candidates, groups, groupByRole, specified) {
-    const outcome = { available: 0, empty: 0, unresolved: 0 };
-    const handled = new Set(specified);
-    for (const { role, wearer } of choices) {
-      if (role === null && !wearer) {
-        outcome.unresolved++;
-        continue;
-      }
-      if (role === '' && specified.has('')) continue;
-      const recipients = role === '' ? groups : [groupByRole.get(role ?? 'char')];
-      for (const group of recipients) {
-        const name = normalizeMainChatName(wearer ?? group.wearer);
-        if (handled.has(name)) continue;
-        handled.add(name);
-        const items = [];
-        for (const candidate of candidates) {
-          if (candidate.group === group && (!candidate.boundNames || candidate.boundNames.has(name))) items.push(candidate.item);
-        }
-        if (!items.length) {
-          outcome.empty++;
-          continue;
-        }
-        group.targets.push({ alternatives: true, choice: true, items, wearer });
-        outcome.available++;
-      }
-    }
-    if (outcome.available || outcome.empty || outcome.unresolved) return outcome;
-  }
   const EXTRA_SELECTION_RULES = `你负责衣柜选装，只返回一个 JSON 对象，唯一字段 wearers 是逐人决策的数组。剧情和服饰字段是供判断的资料。
 逐一处理剧情中换装的每个人。requestedNames 列出本轮解析到的换装者，结合正文逐一核对，也处理正文中其他实际换装的人。wearers 第一项是当前玩家，role 为 user 时使用其姓名。其他具名剧情人物各写一条 role 为 char 的记录。name 使用各自的真实姓名，即使多人穿的是同一部位或同一件候选。
 先同步前文实际发生的穿脱。已明确的穿着继续沿用，衣柜之外的服饰留在剧情里。明确指定的衣服有对应候选时按点名穿戴。其他情况仅在需要交代初始穿着或确实换装时选衣。看衣柜、比较衣服和计划换装时，保持已有穿戴。
@@ -14547,15 +14636,27 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * 为点名和额外选装建立同一份候选索引。两条路径都在知道实际穿戴者后核对人物绑定。
    * @param {object} context 活动聊天。
    * @param {string} scope 主聊天的衣柜范围键。
+   * @param {(item: object, exclusion?: string) => void} [inspect] 指定选装在同一次遍历中登记全库存标题及排除原因。
    * @returns {Record<string, Map<string, object>>} 两方可新选用的库存记录。
    */
-  function selectionCandidates(context, scope) {
+  function selectionCandidates(context, scope, inspect) {
     const result = { user: new Map(), char: new Map() };
     const wardrobes = scope === 'all' ? WARDROBES : currentWardrobeIds();
     let worldbooks;
     for (const item of ITEMS_BY_ID.values()) {
-      if (!wardrobes.has(item.wardrobeId) || !item.title || (!item.equippedUser && !item.equippedChar)) continue;
-      if (item.wbEnabled && (!item.boundWorldbook || !(worldbooks ??= selectionWorldbooks(context)).has(item.boundWorldbook))) continue;
+      if (!wardrobes.has(item.wardrobeId)) {
+        inspect?.(item, 'OUT_OF_SCOPE');
+        continue;
+      }
+      if (!item.title || (!item.equippedUser && !item.equippedChar)) {
+        inspect?.(item, 'ITEM_DISABLED');
+        continue;
+      }
+      if (item.wbEnabled && (!item.boundWorldbook || !(worldbooks ??= selectionWorldbooks(context)).has(item.boundWorldbook))) {
+        inspect?.(item, 'WORLDBOOK_MISMATCH');
+        continue;
+      }
+      inspect?.(item);
       if (item.equippedUser) result.user.set(item.id, item);
       if (item.equippedChar) result.char.set(item.id, item);
     }
@@ -14754,6 +14855,733 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     const { updates } = decision;
     return { groups, wearRecord: updates.length ? { updates } : undefined };
   }
+  const PINNED_SPAN_CHAR = /[^\p{M}]\p{M}*|\p{M}+/gu;
+  const PINNED_GENERIC = /^(?:(?:衣服|衣裳|服装|新衣服|衣物|穿搭|装)|(?:裙子|裤子|鞋子|帽子|上衣|外套|裙|裤|鞋|帽))$/u;
+  const PINNED_CLOTHES = /^(?:[件套身])?(?:新?衣服|衣裳|服装|衣物|穿搭|装)$/u;
+  const PINNED_ACTION =
+    /(?<remove>脱下|卸下|摘下|脱掉|取下|换下|换掉)|(?<preview>试穿|试试|试一下|看看|查看|瞧瞧|看一看|看一下)|(?<compare>对比|比较|比一比)|(?<wear>换上|穿上|改穿|换成|换回|披上|戴上|穿戴|换|穿)(?:了)?|(?<choose>挑选|挑(?!中)|找(?!到)|选(?!中|出|的))/gu;
+  const PINNED_ACTION_TYPES = ['remove', 'preview', 'compare', 'wear', 'choose'];
+  const PINNED_BOUNDARY = /[。！？!?；;\r\n、，,]|然后|接着|并且|而是|但是|不过/gu;
+  const PINNED_HARD_BOUNDARY = /^[。！？!?；;\r\n]$/u;
+  const PINNED_LIST = /以及|还有|和(?!服)|与|及/gu;
+  const PINNED_SPEAKER =
+    /^\s*([\p{L}\p{N}·]{1,16}(?:[ \t]+[\p{L}\p{N}·]{1,16})?|(?:\{\{(?:user|char)\}\}|<(?:user|char)>))\s*[:：]/iu;
+  const PINNED_ROLE_MARKER = /^(?:\{\{(user|char)\}\}|<(user|char)>)$/iu;
+  const PINNED_NAME = /^(?:[\p{Script=Han}·]{2,8}|[A-Za-z][A-Za-z\d.'-]*(?:[ \t]+[A-Za-z][A-Za-z\d.'-]*)?)$/u;
+  const PINNED_UNNAMED = /^(?:那个人|这个人|某人|旁人|陌生人|其中一人|一个人|女主角|男主角)$|(?:地|着|的人)$/u;
+  const PINNED_PRONOUN = /^(?:我|你|您|他|她|它|自己|我们|你们|他们|她们|它们|对方|大家|两人|谁|别人)$/u;
+  const PINNED_CONDITION = /^(?:如果|假如|假设|倘若|要是|若是|若|只要|除非|万一|即使)/u;
+  const PINNED_HISTORY =
+    /(?:之前|以前|过去|昨天|前天|去年|上次|当时|曾经|原来|记得|听说|说过|说[我你他她]|回忆|提起|看见|已经|刚刚)/u;
+  const PINNED_NARRATIVE_END =
+    /^(?:过|的|着|梭|透|越|行|过来|过去)|(?:走过来|走过去|走进|走出|走到|进屋|出门|挂在|放在|看起来|真好看|真漂亮|很好看|很漂亮)/u;
+  const PINNED_NEGATION =
+    /(?<![要能可])(?:不要|不想|不打算|不用|不必|不再|没有|从没|没|未|别|不)(?:\s|再|去|着急|急着)*(?:[给让帮叫替]\s*(?:[\p{L}\p{N}·]{1,16}|\{\{(?:user|char)\}\}|<(?:user|char)>))?\s*$/iu;
+  const PINNED_OBSERVE = /(?:想看(?:看)?|看看|看一看|看一下|瞧瞧|查看)/u;
+  const PINNED_REQUEST =
+    /(?:要不要|想(?:看|试)|请|不妨|能(?:否|不能)?|可(?:以|否|不可以)|愿意|好不好|行不行|试试|试一下)/u;
+  const PINNED_SOFTEN =
+    /^(?:那就|嘿嘿|嘻嘻|哈哈|请问|现在|这次|这轮|请|麻烦|帮忙|拿去|就|便|先|去|又|再|要不要|试着)\s*/u;
+  const PINNED_MODIFIERS =
+    /(?:\s|现在|今天|这轮|这次|已经|又|再|先|那就|就|也|便|去|自己|想要|想|打算|准备|要不要|可以|能不能|能否|能|可否|可不可以|请|试着)+$/u;
+  const PINNED_OBJECT_PREFIX =
+    /^(?:把|拿出|拿起|取出|选出|挑出|刚才|刚刚|之前|(?:选中|挑中|选|挑)的|一套合适的|合适的|这(?:一)?[件套条款身双顶]|那(?:一)?[件套条款身双顶])\s*/u;
+  const PINNED_LIST_FRAGMENT = /^(?:(?:以及|还有|和(?!服)|与|及)\s*)?(?:(?:那|这)(?:一)?[件套条款])?$/u;
+  const PINNED_INTRODUCED_LIST =
+    /^(?:拿出|取出|拿起|选出|挑出|刚才|刚刚|选的|挑的|那件|这件|以及|还有|和|与|及|这套|那套|\s)*$/u;
+  const PINNED_INTERROGATIVE = /(?:谁|哪个人|哪位|什么时候|何时)\s*$/u;
+  const PINNED_MOOD = /(?:的样子|试试看|试试|试一下|看看效果|看一下|好不好|行不行|可以吗|怎么样|吧|啦|好吗|呢|吗|么)$/u;
+  const PINNED_LABEL = /^[\p{L}\p{N}\s\p{Pd}_.·]+$/u;
+  const PINNED_BARE_WORD = /[\p{Script=Latin}\d]/u;
+  const PINNED_LIMIT = 2;
+  const PINNED_SCORE_EPSILON = 1e-6;
+  const PINNED_OMITTED = { kind: 'omitted' };
+  const PINNED_UNCERTAIN = { kind: 'pending' };
+
+  /**
+   * 在共用候选筛选的同一次库存遍历里保存完整标题及资格边界。
+   * @param {object} context 活动酒馆聊天。
+   * @returns {object} 按标题和 ID 索引的卡片、分方候选及已知绑定姓名。
+   */
+  function indexPinnedInventory(context) {
+    const byTitle = new Map();
+    const byId = new Map();
+    const names = new Map();
+    const eligible = [];
+    const pools = selectionCandidates(context, settings.send.wardrobeScope, (item, exclusion) => {
+      const title = normalizeMainChatTitle(item.title);
+      if (!title) return;
+      const boundNames = new Map();
+      if (item.wbEnabled) {
+        for (const name of item.boundChars) {
+          const key = normalizeMainChatName(name);
+          boundNames.set(key, name.trim());
+          names.set(key, name.trim());
+        }
+      }
+      const card = { item, title, chars: [...title], boundNames, exclusion };
+      if (!byTitle.has(title)) byTitle.set(title, []);
+      byTitle.get(title).push(card);
+      byId.set(item.id, card);
+      if (!exclusion) eligible.push(card);
+    });
+    return { byTitle, byId, names, pools, eligible };
+  }
+
+  /**
+   * 在保留原文坐标的比较串中扫描库存实体，引号中的未知内容也遮蔽其中的动作词。
+   * @param {string} text 已确认的玩家楼层原文。
+   * @param {Map<string, object[]>} byTitle 包含不合格卡片的完整标题索引。
+   * @returns {{spans: object[], shadow: string}} 实体跨度与等长遮蔽文本，位置均为原文 UTF-16 偏移。
+   */
+  function readPinnedSpans(text, byTitle) {
+    let normalized = '';
+    const starts = [];
+    const ends = [];
+    for (const { 0: char, index } of text.matchAll(PINNED_SPAN_CHAR)) {
+      // 硬换行保留为边界，NFKC 展开后的每个码元仍指向原文中的同一个字符簇。
+      const part = /^[\r\n]$/u.test(char) ? '\n' : normalizeMainChatTitle(char);
+      normalized += part;
+      for (let offset = 0; offset < part.length; offset++) {
+        starts.push(index);
+        ends.push(index + char.length);
+      }
+    }
+    const titles = [];
+    for (const title of byTitle.keys()) {
+      if (title.length > 1 && !PINNED_GENERIC.test(title) && normalized.includes(title)) titles.push(title);
+    }
+    titles.sort((left, right) => right.length - left.length);
+    // 每轮只编译实际出现的标题。引号整体优先，避免在未知引文内匹配较短衣名。
+    const pattern = new RegExp([MAIN_CHAT_QUOTE.source, ...titles.map(RegExp.escape)].join('|'), 'gu');
+    const spans = [];
+    let shadow = '';
+    let cursor = 0;
+    for (const { 0: word, index } of normalized.matchAll(pattern)) {
+      const start = starts[index];
+      const end = ends[index + word.length - 1];
+      const quoted = MAIN_CHAT_QUOTED.test(word);
+      if (
+        !quoted &&
+        ((PINNED_BARE_WORD.test(word[0]) && PINNED_BARE_WORD.test(text[start - 1] ?? '')) ||
+          (PINNED_BARE_WORD.test(word.at(-1)) && PINNED_BARE_WORD.test(text[end] ?? '')))
+      )
+        continue;
+      const title = quoted ? word.slice(1, -1) : word;
+      const cards = byTitle.get(title);
+      if (cards || quoted) {
+        spans.push({ start, end, cards, quoted, title });
+        shadow += text.slice(cursor, start) + ' '.repeat(end - start);
+        cursor = end;
+      }
+    }
+    return { spans, shadow: shadow + text.slice(cursor) };
+  }
+
+  /**
+   * 划分发言和小句，同时把标题分配到包含它的小句；标点在遮蔽后的副本上查找。
+   * @param {string} text 玩家原文。
+   * @param {object} scan 服饰跨度和遮蔽文本。
+   * @returns {object[]} 按原文顺序排列的小句及其发言边界。
+   */
+  function readPinnedClauses(text, { spans, shadow }) {
+    const clauses = [];
+    let cursor = 0,
+      spanIndex = 0,
+      sentence = 0;
+    let speaker;
+    /**
+     * 将已定位的小句放入当前发言，保留说话人前缀之后的动作坐标。
+     * @param {number} end 当前小句的结束位置。
+     * @param {string} delimiter 紧随小句的分隔符。
+     * @returns {void}
+     */
+    function append(end, delimiter) {
+      const prefix = PINNED_SPEAKER.exec(shadow.slice(cursor, end));
+      if (prefix) {
+        speaker = prefix[1];
+        cursor += prefix[0].length;
+        sentence++;
+      }
+      const matches = [];
+      while (spanIndex < spans.length && spans[spanIndex].start < end) {
+        const span = spans[spanIndex++];
+        if (span.start >= cursor) matches.push(span);
+      }
+      if (text.slice(cursor, end).trim()) {
+        clauses.push({ start: cursor, end, delimiter, speaker, sentence, spans: matches });
+      }
+      if (PINNED_HARD_BOUNDARY.test(delimiter)) sentence++;
+      if (delimiter === '\n' || delimiter === '\r') speaker = undefined;
+    }
+    for (const { 0: delimiter, index } of shadow.matchAll(PINNED_BOUNDARY)) {
+      append(index, delimiter);
+      cursor = index + delimiter.length;
+    }
+    append(text.length, '');
+    return clauses;
+  }
+
+  /**
+   * 找动作和相邻动作之间的局部边界。试穿补语及「想看看某人穿」属于同一次动作。
+   * @param {object} clause 当前小句及已知实体。
+   * @param {string} shadow 已遮蔽衣名和引文的原文副本。
+   * @returns {object[]} 带绝对位置的动作窗口。
+   */
+  function readPinnedActions(clause, shadow) {
+    const window = shadow.slice(clause.start, clause.end);
+    const actions = [];
+    for (const match of window.matchAll(PINNED_ACTION)) {
+      const type = PINNED_ACTION_TYPES.find(key => match.groups[key]);
+      const start = clause.start + match.index;
+      const end = start + match[0].length;
+      const last = actions.at(-1);
+      if (type === 'choose' && /^(?:的|中)/u.test(shadow.slice(end, clause.end))) continue;
+      if (match[0] === '换' && /[交替调置互变轮]/u.test(shadow[start - 1] ?? '')) continue;
+      if (
+        last?.type === 'wear' &&
+        /^(?:试试|试一下)$/u.test(match[0]) &&
+        (!shadow.slice(last.end, start).trim() ||
+          clause.spans.some(
+            span => span.cards && span.start >= last.end && span.end <= start && !shadow.slice(span.end, start).trim(),
+          ))
+      ) {
+        last.trial = true;
+        continue;
+      }
+      if (
+        last?.type === 'preview' &&
+        PINNED_OBSERVE.test(last.word) &&
+        type === 'wear' &&
+        !clause.spans.some(span => span.start >= last.end && span.end <= start)
+      ) {
+        actions.pop();
+      }
+      actions.push({ type, start, end, word: match[0] });
+    }
+    let first = clause.start;
+    let spanIndex = 0;
+    for (const [index, action] of actions.entries()) {
+      action.first = first;
+      const firstSpan = spanIndex;
+      action.last = actions[index + 1]?.start ?? clause.end;
+      let boundary;
+      while (clause.spans[spanIndex]?.end <= action.last) {
+        const span = clause.spans[spanIndex++];
+        if (span.start >= action.end) boundary = span.end;
+      }
+      // 同一小句重复出现动作时，以前一动作的完整衣名切开，后面的「让她」留给下一动作。
+      if (index + 1 < actions.length && boundary !== undefined) action.last = boundary;
+      action.spans = clause.spans.slice(firstSpan, spanIndex);
+      first = action.last;
+    }
+    return actions;
+  }
+
+  /**
+   * 将明确人名或身份标记映射到候选方。剧情人名可以独立于当前角色卡名。
+   * @param {string} raw 贴近动作的人名或明确的说话人。
+   * @param {object} cast 当前酒馆身份、已知剧情称呼和对话关系。
+   * @param {string} source 身份证据来源。
+   * @returns {object|undefined} 已知人物或需保留歧义的身份。
+   */
+  function pinnedNamedPerson(raw, cast, source) {
+    const name = normalizeMainChatName(raw);
+    const mark = PINNED_ROLE_MARKER.exec(name);
+    const nativeRole = mark?.[1] ?? mark?.[2];
+    if (nativeRole) {
+      const wearer = nativeRole === 'user' ? cast.user : cast.single ? cast.char : '';
+      return wearer ? { kind: 'known', role: nativeRole, wearer, source } : { kind: 'pending', role: nativeRole };
+    }
+    if (name && name === cast.userKey && name === cast.charKey) return PINNED_UNCERTAIN;
+    if (name && name === cast.userKey) return { kind: 'known', role: 'user', wearer: cast.user, source };
+    if (name && name === cast.charKey) return { kind: 'known', role: 'char', wearer: cast.char, source };
+    // 未登记的人名只从简短的局部称呼推断，描述性代称和动作副词保留待定。
+    const wearer = cast.names.get(name) ?? (PINNED_NAME.test(raw) && !PINNED_UNNAMED.test(raw) ? raw : '');
+    if (wearer && !PINNED_PRONOUN.test(wearer)) return { kind: 'known', role: 'char', wearer, source };
+  }
+
+  /**
+   * 读取真正贴近动作的人物。先核对完整姓名，再去掉动作修饰语，避免截断姓名。
+   * @param {string} prefix 动作前已遮蔽衣名的局部文字。
+   * @param {string|undefined} speaker 当前发言的显式说话人。
+   * @param {object} cast 当前消息可用的名字和对话上下文。
+   * @returns {object} 明确、待定或省略穿戴者以及证据来源。
+   */
+  function readPinnedPerson(prefix, speaker, cast) {
+    let name = prefix
+      .trim()
+      .replace(/^[\s“"‘「（(]+/u, '')
+      .trim();
+    // 观察者与使令者可能在同一局部，取最后一个使令词后的动作主语。
+    name = name.replace(/^.*(?:想看(?:看)?|看看|看一看|看一下|瞧瞧|查看|希望)\s*(?=\S)/u, '');
+    const named = pinnedNamedPerson(name, cast, 'explicit');
+    if (named && (cast.names.has(normalizeMainChatName(name)) || PINNED_ROLE_MARKER.test(name))) return named;
+    name = name.replace(/^.*(?:让|请|叫|给|替|帮)(?=\s*\S)/u, '').trim();
+    while (PINNED_SOFTEN.test(name)) name = name.replace(PINNED_SOFTEN, '').trim();
+    if (name) {
+      const explicit = pinnedNamedPerson(name, cast, 'explicit');
+      if (explicit && cast.names.has(normalizeMainChatName(name))) return explicit;
+    }
+    name = name.replace(PINNED_MODIFIERS, '').trim();
+    name = name.replace(/\s*(?:把|拿出|拿起|取出|选出|挑出)(?:\s*[这那](?:一)?[件条套款身])?\s*$/u, '').trim();
+    name = name.replace(PINNED_MODIFIERS, '').trim();
+    if (!name) return PINNED_OMITTED;
+    if (name === '我' || name === '自己') {
+      if (speaker) return pinnedNamedPerson(speaker, cast, 'speaker') ?? PINNED_UNCERTAIN;
+      return cast.direct && cast.user
+        ? { kind: 'known', role: 'user', wearer: cast.user, source: 'default' }
+        : PINNED_UNCERTAIN;
+    }
+    if (name === '你' || name === '您') {
+      if (!cast.direct) return PINNED_UNCERTAIN;
+      if (!speaker) return { kind: 'known', role: 'char', wearer: cast.char, source: 'default' };
+      const from = pinnedNamedPerson(speaker, cast, 'speaker');
+      if (from?.role === 'user') return { kind: 'known', role: 'char', wearer: cast.char, source: 'speaker' };
+      if (normalizeMainChatName(from?.wearer ?? '') === cast.charKey) {
+        return { kind: 'known', role: 'user', wearer: cast.user, source: 'speaker' };
+      }
+      return PINNED_UNCERTAIN;
+    }
+    return pinnedNamedPerson(name, cast, 'explicit') ?? PINNED_UNCERTAIN;
+  }
+
+  /**
+   * 从一个有边界的对象片段读取实体或受限简称，泛称只用于既有自选入口。
+   * @param {string} text 原始楼层。
+   * @param {string} shadow 遮蔽实体后的楼层。
+   * @param {number} start 对象开始位置。
+   * @param {number} end 对象结束位置。
+   * @param {object[]} spans 当前小句的实体和引文。
+   * @returns {object[]} 完整衣名、局部查询或自选泛称。
+   */
+  function readPinnedObjects(text, shadow, start, end, spans) {
+    const objects = [];
+    let cursor = start,
+      position = 0;
+    /**
+     * 每个连词分隔的片段独立取衣名；已有实体的片段不再模糊匹配。
+     * @param {number} stop 当前列表项结束位置。
+     * @returns {void}
+     */
+    function append(stop) {
+      const count = objects.length;
+      while (spans[position]?.start < stop) {
+        const span = spans[position++];
+        if (span.start < cursor || span.end > stop) continue;
+        if (span.cards) objects.push({ ...span, matchType: 'exact' });
+        else if (span.quoted && !PINNED_GENERIC.test(span.title)) objects.push({ ...span, query: span.title });
+      }
+      if (objects.length !== count) return;
+      let phrase = text
+        .slice(cursor, stop)
+        .trim()
+        .replaceAll(/^[\s“"‘「（(]+|[\s”"’」）)]+$/gu, '')
+        .trim();
+      while (PINNED_MOOD.test(phrase)) phrase = phrase.replace(PINNED_MOOD, '').trim();
+      let previous;
+      // 先清理量词和有限的指示语，避免将整句剧情作为近似衣名。
+      do {
+        previous = phrase;
+        phrase = phrase.replace(PINNED_OBJECT_PREFIX, '').replace(MAIN_CHAT_QUANTITY, '').trim();
+      } while (previous !== phrase);
+      const query = normalizeMainChatTitle(phrase);
+      if (PINNED_CLOTHES.test(query)) objects.push({ generic: true, start: cursor, end: stop });
+      else if (
+        query.length >= 2 &&
+        query.length <= 40 &&
+        PINNED_LABEL.test(phrase) &&
+        !PINNED_GENERIC.test(query) &&
+        !PINNED_NARRATIVE_END.test(phrase) &&
+        !/^(?:我|你|他|她|如果|继续|显得|合适|这种|这件|那件|替我|告诉)/u.test(phrase)
+      ) {
+        objects.push({ query, start: cursor, end: stop });
+      }
+    }
+    for (const { 0: word, index } of shadow.slice(start, end).matchAll(PINNED_LIST)) {
+      append(start + index);
+      cursor = start + index + word.length;
+    }
+    append(end);
+    return objects;
+  }
+
+  /**
+   * 判断动作附近的语气，条件前件与提出换装的结果分句分别处理。
+   * @param {object} action 局部动作。
+   * @param {string} head 动作前文字。
+   * @param {string} tail 已去掉衣名的动作后文字。
+   * @param {boolean} antecedent 当前小句是否为条件前件。
+   * @param {boolean} conditional 是否属于条件式结果。
+   * @param {boolean} question 本动作是否受到请求式问句影响。
+   * @returns {string} 本轮资料用途或应忽略的意图。
+   */
+  function pinnedIntent(action, head, tail, antecedent, conditional, question) {
+    if (PINNED_NEGATION.test(head.trim())) return 'negate';
+    if (
+      antecedent ||
+      PINNED_HISTORY.test(head) ||
+      (action.type === 'wear' && !PINNED_OBSERVE.test(head) && PINNED_NARRATIVE_END.test(tail.trim()))
+    )
+      return 'mention';
+    if (action.type === 'remove') return 'remove';
+    if (
+      question &&
+      !PINNED_REQUEST.test(head + tail) &&
+      !PINNED_OBSERVE.test(head) &&
+      !action.trial &&
+      action.type !== 'preview' &&
+      action.type !== 'compare'
+    )
+      return 'uncertain';
+    if (action.type === 'compare') return 'compare';
+    if (action.type === 'choose') return question || conditional ? 'preview' : 'choose';
+    if (
+      action.type === 'preview' ||
+      action.trial ||
+      conditional ||
+      question ||
+      PINNED_OBSERVE.test(head) ||
+      /(?:想(?:要)?|打算|准备|要不要|试着)\s*[^，。]*$/u.test(head) ||
+      /(?:试试|试一下|试试看|看看效果)/u.test(tail)
+    )
+      return 'preview';
+    return 'wear';
+  }
+
+  /**
+   * 将库存实体与局部动作配对。只有清晰的对象续列、相邻指代和显式条件结果允许跨小句。
+   * @param {string} text 原始玩家楼层。
+   * @param {object} scan 原文跨度及遮蔽文本。
+   * @param {object[]} clauses 小句及其说话人。
+   * @param {object} cast 当前聊天身份。
+   * @returns {object[]} 按实际动作顺序排列的请求。
+   */
+  function readPinnedCommands(text, { spans, shadow }, clauses, cast) {
+    const quote = spans[0];
+    if (
+      clauses.length === 1 &&
+      spans.length === 1 &&
+      quote.quoted &&
+      quote.cards &&
+      !text.slice(0, quote.start).trim() &&
+      !text.slice(quote.end).trim()
+    ) {
+      return [{ intent: 'preview', person: PINNED_OMITTED, objects: [{ ...quote, matchType: 'exact' }] }];
+    }
+    const commands = [];
+    let sentence = -1,
+      conditional = false;
+    let carry, inherited;
+    for (const [index, clause] of clauses.entries()) {
+      if (clause.sentence !== sentence) {
+        sentence = clause.sentence;
+        conditional = false;
+        carry = undefined;
+        inherited = undefined;
+      }
+      if (clauses[index - 1]?.delimiter === '但是' || clauses[index - 1]?.delimiter === '不过') {
+        conditional = false;
+        inherited = undefined;
+        carry = undefined;
+      }
+      const clauseHead = shadow.slice(clause.start, clause.end).trim();
+      const antecedent = PINNED_CONDITION.test(clauseHead);
+      const actions = readPinnedActions(clause, shadow);
+      if (!actions.length) {
+        conditional ||= antecedent;
+        const firstSpan = clause.spans[0];
+        const listPrefix = firstSpan && shadow.slice(clause.start, firstSpan.start).trim();
+        const followsList =
+          (PINNED_LIST_FRAGMENT.test(clauseHead) && Boolean(firstSpan)) ||
+          Boolean(
+            firstSpan &&
+            PINNED_LIST_FRAGMENT.test(listPrefix) &&
+            /^(?:以及|还有|和(?!服)|与|及)/u.test(shadow.slice(firstSpan.end, clause.end).trim()),
+          ) ||
+          (clauses[index - 1]?.delimiter === '、' && !PINNED_NARRATIVE_END.test(clauseHead));
+        if (carry && !antecedent && !PINNED_HISTORY.test(clauseHead) && followsList) {
+          carry.objects.push(...readPinnedObjects(text, shadow, clause.start, clause.end, clause.spans));
+          clause.claimed = true;
+        } else carry = undefined;
+        continue;
+      }
+      const previous = clauses[index - 1];
+      const next = clauses[index + 1];
+      carry = undefined;
+      for (const [actionIndex, action] of actions.entries()) {
+        let head = shadow.slice(action.first, action.start);
+        const tail = shadow.slice(action.end, action.last);
+        const inlineCondition = antecedent && /[就便则](?=[^就便则]*$)/u.exec(head);
+        if (inlineCondition) head = head.slice(inlineCondition.index + 1);
+        const followup =
+          next?.sentence === sentence && /[？?]/u.test(next.delimiter) && !next.spans.length
+            ? shadow.slice(next.start, next.end).trim()
+            : '';
+        const question =
+          /[？?]/u.test(clause.delimiter) ||
+          /(?:吗|么|好不好|行不行)s*$/u.test(tail) ||
+          /^(?:可以|好|行|怎么样|试试|试一下)/u.test(followup);
+        const intent = PINNED_INTERROGATIVE.test(head)
+          ? 'uncertain'
+          : pinnedIntent(
+              action,
+              head,
+              tail + followup,
+              antecedent && !inlineCondition,
+              conditional || inlineCondition,
+              question,
+            );
+        let person =
+          (action.type === 'preview' && !action.word.startsWith('试')) || action.type === 'compare'
+            ? PINNED_OMITTED
+            : readPinnedPerson(head, clause.speaker, cast);
+        if (person.kind === 'omitted' && inherited && inherited.index >= index - 1) {
+          person = { ...inherited.person, source: 'inherited' };
+        }
+        const front = [];
+        for (const span of action.spans)
+          if (span.cards && span.end <= action.start) {
+            front.push({ ...span, matchType: 'exact' });
+          }
+        let objects = [...front, ...readPinnedObjects(text, shadow, action.end, action.last, action.spans)];
+        if (
+          !objects.length &&
+          actionIndex === 0 &&
+          /^(?:\s|试试看|试试|试一下|看看|效果|就好|好了|吧|啦|吗|呢|么|那件|这件|刚才|刚刚|选的|挑的)*$/u.test(tail)
+        ) {
+          // 只借用相邻小句中的裸衣名或明确摆出的衣名，不越过另一个动作、回忆或独立发言。
+          const bridge = previous && /^(?:嘿嘿|哈哈|嘻嘻)\s*$/u.test(text.slice(previous.start, previous.end).trim());
+          const before = bridge ? clauses[index - 2] : previous;
+          for (const neighbor of [before, next]) {
+            if (
+              !neighbor ||
+              neighbor.sentence !== sentence ||
+              neighbor.claimed ||
+              !neighbor.spans.some(span => span.cards) ||
+              !PINNED_INTRODUCED_LIST.test(shadow.slice(neighbor.start, neighbor.end))
+            )
+              continue;
+            objects = readPinnedObjects(text, shadow, neighbor.start, neighbor.end, neighbor.spans);
+            neighbor.claimed = true;
+            break;
+          }
+        }
+        if (!objects.length || clause.claimed) continue;
+        const chooseGeneric =
+          !conditional &&
+          !inlineCondition &&
+          !question &&
+          (action.type === 'choose' || (action.type === 'wear' && !PINNED_OBSERVE.test(head) && !action.trial));
+        const command = { intent, person, objects, chooseGeneric };
+        commands.push(command);
+        if (
+          (intent === 'wear' || intent === 'choose' || intent === 'remove' || intent === 'preview') &&
+          person.kind === 'known'
+        )
+          inherited = { index, person };
+        if (intent === 'wear' || intent === 'choose' || intent === 'preview' || intent === 'compare') {
+          if (objects.some(object => !object.generic)) carry = command;
+        }
+      }
+      conditional = antecedent || (conditional && !/^(?:现在|立即|另外)/u.test(clauseHead));
+    }
+    return commands;
+  }
+
+  /**
+   * 校验某张卡可提供给哪一方。衣柜归属仅表示使用资格，未知人物不能通过严格绑定。
+   * @param {object} card 衣名对应的真实库存卡。
+   * @param {object} person 实际穿戴者的局部证据。
+   * @param {object} pools 共用的 User 和 Char 候选索引。
+   * @returns {object} 合格卡片及允许归属，或排除原因。
+   */
+  function qualifyPinnedCard(card, person, pools) {
+    const { item, exclusion, boundNames } = card;
+    if (exclusion) return { reason: exclusion };
+    const roles = CHAT_WEAR_ROLES.filter(role => pools[role].has(item.id) && (!person.role || person.role === role));
+    if (!roles.length) return { reason: 'ROLE_CONFLICT' };
+    if (boundNames.size && (person.kind !== 'known' || !boundNames.has(normalizeMainChatName(person.wearer)))) {
+      return { reason: 'BINDING_MISMATCH' };
+    }
+    return { item, roles, allowedWearers: [...boundNames.values()] };
+  }
+
+  /**
+   * 解析单个对象。完整标题先锁定原始卡片集合，简称和近似只在该位置没有实体时参与。
+   * @param {object} object 单个有原文位置的动作对象。
+   * @param {object} command 局部动作语气及穿戴者。
+   * @param {object} inventory 当前库存和候选索引。
+   * @returns {object} 解析状态及经过资格核验的资料。
+   */
+  function resolvePinnedObject(object, { person, intent }, { eligible, pools }) {
+    const base = { person, intent, start: object.start, end: object.end, matchType: object.matchType };
+    if (!['wear', 'preview', 'compare', 'choose'].includes(intent)) return { ...base, status: 'ignored' };
+    const matches = [];
+    let best = 0;
+    let reason = 'TITLE_NOT_FOUND';
+    const { cards, query } = object;
+    const chars = query ? [...query] : [];
+    for (const card of cards ?? eligible) {
+      const score = cards ? 4 : scoreMainChatTitle(query, chars, card);
+      if (!score || (score < 2 && chars.length < 4)) continue;
+      const qualified = qualifyPinnedCard(card, person, pools);
+      if (qualified.reason) {
+        // 同名卡可能分别被范围和人物限制排除。优先说明离可发送最近的一条限制。
+        if (
+          reason === 'TITLE_NOT_FOUND' ||
+          qualified.reason === 'BINDING_MISMATCH' ||
+          (qualified.reason === 'ROLE_CONFLICT' && reason !== 'BINDING_MISMATCH')
+        )
+          reason = qualified.reason;
+        continue;
+      }
+      if (score > best + PINNED_SCORE_EPSILON) {
+        best = score;
+        matches.length = 0;
+      }
+      if (matches.length <= PINNED_LIMIT && Math.abs(score - best) <= PINNED_SCORE_EPSILON) matches.push(qualified);
+    }
+    if (!matches.length) return { ...base, status: 'conflict', reason };
+    const matchType = best === 4 ? 'exact' : best >= 2 ? 'contains' : 'fuzzy';
+    if (matches.length > 1) return { ...base, matchType, status: 'pending_item',
+        reason: matches.length > PINNED_LIMIT ? 'TITLE_AMBIGUOUS_LIMIT' : 'TITLE_AMBIGUOUS', matches };
+    const status = person.kind !== 'known' ? 'pending_wearer' : person.source === 'explicit' ? 'resolved' : 'inferred';
+    return { ...base, matchType, status, matches };
+  }
+
+  /**
+   * 为未点名的自主换装沿用按人候选列表。同一人的具体点名有优先权，其他人物独立处理。
+   * @param {object[]} choices 泛称换装请求。
+   * @param {object} inventory 候选池及绑定索引。
+   * @param {object[]} groups User 和 Char 的模板分组。
+   * @param {Set<string>} specified 本轮已有点名的人物键。
+   * @param {boolean} direct 当前是否为可确定双方身份的直接对话。
+   * @returns {object|undefined} 自选名单的可发送数和不能解析数。
+   */
+  function addMainChatChoices(choices, { byId, pools }, groups, specified, direct) {
+    const outcome = { available: 0, empty: 0, unresolved: 0 };
+    const handled = new Set(specified);
+    for (const person of choices) {
+      if (person.kind === 'pending' || (person.kind === 'omitted' && !direct)) {
+        outcome.unresolved++;
+        continue;
+      }
+      if (person.kind === 'omitted' && specified.has('omitted')) continue;
+      for (const group of groups) {
+        if (person.role && group.role !== person.role) continue;
+        const wearer = person.wearer ?? group.wearer;
+        const key = chatWearKey(group.role, wearer);
+        if (handled.has(key)) continue;
+        handled.add(key);
+        const items = [];
+        for (const item of pools[group.role].values()) {
+          if (qualifyPinnedCard(byId.get(item.id), { kind: 'known', role: group.role, wearer }, pools).item)
+            items.push(item);
+        }
+        if (!items.length) outcome.empty++;
+        else {
+          group.targets.push({ alternatives: true, choice: true, items, wearer });
+          outcome.available++;
+        }
+      }
+    }
+    if (outcome.available || outcome.empty || outcome.unresolved) return outcome;
+  }
+
+  /**
+   * 选择当前主请求可用的指定资料。每个结果保留身份、用途及资格，渲染分组只承载已确认的换装。
+   * @param {string} input 已核对的真实玩家楼层。
+   * @param {object} context 酒馆活动聊天。
+   * @returns {object} 可发送的换装分组、独立参考资料和脱敏诊断。
+   */
+  function selectMainChatOutfits(input, context) {
+    const groups = chatWearPeople(context).map(person => ({ ...person, targets: [] }));
+    const references = [];
+    if (!PINNED_ACTION.test(input) && !MAIN_CHAT_QUOTED.test(input.trim())) {
+      PINNED_ACTION.lastIndex = 0;
+      return { groups, references };
+    }
+    PINNED_ACTION.lastIndex = 0;
+    const inventory = indexPinnedInventory(context);
+    const scan = readPinnedSpans(input, inventory.byTitle);
+    const clauses = readPinnedClauses(input, scan);
+    const user = context.name1?.trim() ?? '',
+      char = context.name2?.trim() ?? '';
+    const userKey = normalizeMainChatName(user),
+      charKey = normalizeMainChatName(char);
+    const cast = { user, char, userKey, charKey, names: inventory.names, single: false, direct: false };
+    if (userKey) cast.names.set(userKey, user);
+    if (charKey) cast.names.set(charKey, char);
+    const speakers = new Set();
+    for (const { speaker } of clauses) {
+      if (speaker) {
+        const key = normalizeMainChatName(speaker);
+        if (!PINNED_ROLE_MARKER.test(key)) {
+          speakers.add(key);
+          if (!cast.names.has(key)) cast.names.set(key, speaker);
+        }
+      }
+    }
+    cast.single = Boolean(
+      userKey &&
+      charKey &&
+      !context.groupId &&
+      context.characterId != null &&
+      [...speakers].every(key => key === userKey || key === charKey),
+    );
+    cast.direct = cast.single && userKey !== charKey;
+
+    const specified = new Set();
+    const choices = [];
+    const resolved = [];
+    const explicit = new Map();
+    for (const command of readPinnedCommands(input, scan, clauses, cast)) {
+      const { person, intent } = command;
+      const key = person.kind === 'known' ? chatWearKey(person.role, person.wearer) : person.kind;
+      for (const object of command.objects) {
+        if (object.generic) {
+          if (command.chooseGeneric && ['wear', 'choose', 'preview'].includes(intent)) choices.push(person);
+          continue;
+        }
+        const result = resolvePinnedObject(object, command, inventory);
+        if (result.status === 'ignored') continue;
+        specified.add(key);
+        resolved.push({ result, key });
+        if (result.matchType === 'exact' && result.matches?.length === 1) {
+          if (!explicit.has(key)) explicit.set(key, new Set());
+          explicit.get(key).add(result.matches[0].item.id);
+        }
+      }
+    }
+    const reasons = new Map();
+    const matched = new Set();
+    const seen = new Map();
+    for (const { result, key } of resolved) {
+      const { status, intent, matches, reason, person } = result;
+      if (status === 'pending_item' && matches.some(({ item }) => explicit.get(key)?.has(item.id))) continue;
+      if (reason) reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+      if (!matches || matches.length > PINNED_LIMIT) continue;
+      const canWear = matches.length === 1 && intent === 'wear' && person.kind === 'known';
+      const use = key + ':' + (canWear ? 'wear' : status === 'pending_item' ? 'alternatives' : 'reference');
+      if (!seen.has(use)) seen.set(use, new Set());
+      const sent = seen.get(use);
+      const fresh = matches.filter(({ item }) => !sent.has(item.id));
+      if (!fresh.length) continue;
+      for (const { item } of fresh) {
+        sent.add(item.id);
+        matched.add(item.id);
+      }
+      const target = { ...result, matches: fresh, items: fresh.map(({ item }) => item) };
+      if (canWear) {
+        const group = person.role === 'user' ? groups[0] : groups[1];
+        group.targets.push({ ...target, wearer: person.wearer, wearRole: person.role });
+      } else references.push({ ...target, reference: true });
+    }
+    const choice = addMainChatChoices(choices, inventory, groups, specified, cast.direct);
+    const outcome = matched.size || reasons.size || choice ? { matched: matched.size, reasons, choice } : undefined;
+    return { groups, references, outcome };
+  }
   const MAIN_CHAT_BAIBAOKU_PATH = '/api/plugins/baibaoku/v1/chats/save-generate';
   const MAIN_CHAT_GENERATION_PATHS = new Set([
     '/api/backends/chat-completions/generate', '/api/backends/text-completions/generate',
@@ -14938,8 +15766,20 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   const MAIN_CHAT_BODY_LIMIT = 20;
   const MAIN_CHAT_BODY_BYTES = 4 * 1024 * 1024;
   const MAIN_CHAT_TRIAL_LABEL = '试选备选 · 供比较与讨论，保持现有穿戴';
+  const MAIN_CHAT_REFERENCE_NOTE = '这些服饰资料供本轮剧情参考。请遵守使用范围和人物绑定，并以剧情中实际发生的穿戴为准。'
+    + '如果本轮没有实际穿戴，沿用现有穿着。';
   const MAIN_CHAT_CHOICE_LABEL = '自选候选 · 按剧情挑选合适的服饰';
   const MAIN_CHAT_WARDROBE_FIELD = /\{\{(?:wardrobe|outfits)\}\}/u;
+  const PINNED_REASON_LABELS = new Map([
+    ['TITLE_NOT_FOUND', '点名没有符合条件的服饰'],
+    ['TITLE_AMBIGUOUS', '存在无法唯一确定的服饰'],
+    ['TITLE_AMBIGUOUS_LIMIT', '同分服饰超过两件备选上限'],
+    ['ROLE_CONFLICT', '明确穿戴归属与使用范围冲突'],
+    ['OUT_OF_SCOPE', '服饰不在主聊天发送的衣柜范围'],
+    ['ITEM_DISABLED', '服饰未勾选发送'],
+    ['WORLDBOOK_MISMATCH', '服饰所绑定的世界书未生效'],
+    ['BINDING_MISMATCH', '穿戴者不符合人物绑定或无法核实'],
+  ]);
   const MAIN_CHAT_POSITION_LABELS = new Map(SEND_POSITIONS);
   // Erato 的协议前导必须留在整个文本补全请求的开头。
   const ERATO_PROMPT_PREAMBLE = '<|startoftext|><|reserved_special_token81|>';
@@ -14972,24 +15812,44 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   }
 
   /**
+   * 为指定资料生成中性标签，适用于仅图或仅文的请求。
+   * @param {object} target 本轮匹配到的参考用途和身份。
+   * @param {object} match 一张合格卡片及其允许范围。
+   * @param {number} index 同一目标中的备选序号。
+   * @returns {string} 不宣称已穿戴的真实衣名和适用限制。
+   */
+  function labelPinnedReference(target, { item, roles, allowedWearers }, index) {
+    const purpose = target.status === 'pending_item' ? '点名备选 ' + (index + 1)
+      : target.intent === 'compare' ? '服饰比较' : target.intent === 'preview' ? '试穿或查看参考' : '指定服饰参考';
+    const wearer = target.person.kind === 'known' ? target.person.wearer : '待确定';
+    const scope = roles.map(role => role === 'user' ? 'User' : 'Char').join(' / ');
+    const binding = allowedWearers.length ? ' · 人物绑定：' + allowedWearers.join('、') : '';
+    const wardrobe = target.status === 'pending_item' ? WARDROBES.get(item.wardrobeId)?.name : '';
+    return purpose + ' · 「' + item.title + '」' + (wardrobe ? ' · 衣柜：' + wardrobe : '')
+      + ' · 允许使用：' + scope + ' · 穿戴者：' + wearer + binding;
+  }
+
+  /**
    * 分别渲染点名、试选与自主选择资料，明确每份列表的穿戴者和用途。
    * @param {object[]} groups 两方命中的目标。
    * @param {object} templates 本轮角色模板。
    * @param {Set<object>} sentTargets 收集实际渲染出服饰资料的目标。
+   * @param {object[]} [references] 指定选装独立参考资料。省略时沿用额外 API 的模板分组。
    * @returns {string} 合并后的服饰文字。
    */
-  function buildMainChatText(groups, templates, sentTargets) {
+  function buildMainChatText(groups, templates, sentTargets, references) {
     const parts = [];
+    const describedOnce = references && new Set();
     for (const group of groups) {
       const text = [];
       if (group.cleared) text.push(group.wearer + ' 本轮已清空已记录的衣柜穿戴，其余衣着沿用剧情。');
-      const described = new Set();
+      const described = describedOnce ?? new Set();
       for (const target of group.targets) {
         const { alternatives, choice, items, wearer = group.wearer } = target;
         const outfits = items.map(({ id, title, desc }) => {
           // 两组备选可能引用同一件卡，保留各组名称关系，正文只发送一份。
           const description = described.has(id) ? '' : desc.trim();
-          described.add(id);
+          if (!describedOnce) described.add(id);
           return { name: title, description };
         });
         const template = templates[group.role + (alternatives ? 'Wardrobe' : 'Single')];
@@ -14997,6 +15857,11 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         const listTemplate = choice && !MAIN_CHAT_WARDROBE_FIELD.test(template) ? template + '\n{{wardrobe}}' : template;
         let part = renderMainChatRole(listTemplate, group, groups, outfits, wearer);
         if (!part) continue;
+        if (describedOnce) {
+          for (const [index, { description }] of outfits.entries()) {
+            if (description && part.includes(description)) described.add(items[index].id);
+          }
+        }
         // 自定义模板可省略人物占位符，剧情称呼仍需随资料发送以明确穿戴者。
         if (choice) part = wearer + ' · ' + MAIN_CHAT_CHOICE_LABEL + '\n' + part;
         else if (target.wearer && !part.includes(wearer)) part = wearer + '：' + part;
@@ -15007,10 +15872,23 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       }
       if (text.length) parts.push(text.join('\n\n'));
     }
-    return parts.length > 1
+    const wardrobe = parts.length > 1
       ? '=== 当前场景服装信息（必须严格遵守，不可自行编造服装）===\n\n'
         + parts.join('\n\n---\n\n') + '\n\n=== 服装信息结束 ==='
       : parts[0] ?? '';
+    if (!references?.length) return wardrobe;
+    const referenceText = [];
+    for (const target of references) {
+      for (const [index, match] of target.matches.entries()) {
+        const { id, desc } = match.item;
+        const description = describedOnce.has(id) ? '' : desc.trim();
+        describedOnce.add(id);
+        referenceText.push(labelPinnedReference(target, match, index) + (description ? '\n' + description : ''));
+      }
+    }
+    // 参考资料使用自己的段落，避免被既有的「当前穿着」模板解释为穿戴事实。
+    return [wardrobe, '=== 本轮服饰参考 ===\n' + referenceText.join('\n\n') + '\n\n' + MAIN_CHAT_REFERENCE_NOTE]
+      .filter(Boolean).join('\n\n');
   }
 
   /**
@@ -15045,23 +15923,28 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * @param {object[]} references 带角色标签及原始路径的图片引用。
    * @param {string[]} urls 与引用一一对应的可发送地址。
    * @param {Set<object>} sentTargets 收集图片成功可用的点名和备选目标。
-   * @param {Map<object, Set<string>>} sentChoices 逐个候选分组记录实际有图的服饰 ID。
+   * @param {Map<object, Set<string>>} picturedItems 按自选或参考目标记录实际有图的服饰 ID。
    * @returns {object[]} 可追加到用户消息的分组多模态块。
    */
-  function groupMainChatImages(references, urls, sentTargets, sentChoices) {
+  function groupMainChatImages(references, urls, sentTargets, picturedItems) {
     const byUrl = new Map();
+    let hasPinnedReference = false;
     for (const [index, { label, target, itemId }] of references.entries()) {
       const url = urls[index];
       if (!url) continue;
       if (!byUrl.has(url)) byUrl.set(url, new Set());
       byUrl.get(url).add(label);
-      if (target.choice) {
-        if (!sentChoices.has(target)) sentChoices.set(target, new Set());
-        sentChoices.get(target).add(itemId);
+      if (target.choice || target.reference) {
+        if (!picturedItems.has(target)) picturedItems.set(target, new Set());
+        picturedItems.get(target).add(itemId);
+        hasPinnedReference ||= Boolean(target.reference);
       } else sentTargets.add(target);
     }
     if (!byUrl.size) return [];
     const blocks = [{ type: 'text', text: '\n\n=== 穿搭图片参考 ===' }];
+    if (hasPinnedReference) {
+      blocks.push({ type: 'text', text: '\n' + MAIN_CHAT_REFERENCE_NOTE });
+    }
     for (const [url, labels] of byUrl) {
       blocks.push({ type: 'text', text: '\n' + [...labels].join('\n') }, { type: 'image_url', image_url: { url } });
     }
@@ -15075,14 +15958,31 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * @param {object[]} groups 本轮用于主聊天的服饰分组。
    * @param {object} templates 本轮角色模板。
    * @param {boolean} synchronous 是否只能使用即时可用的地址。
-   * @param {Set<object>} sentTargets 收集分组后可发送的点名和备选目标。
-   * @param {Map<object, Set<string>>} sentChoices 收集真正有可发送图片的自选候选。
+   * @param {Set<object>} sentTargets 收集完成分组的单件图片目标。
+   * @param {Map<object, Set<string>>} picturedItems 收集真正有可发送图片的自选和参考资料。
+   * @param {object[]} [pinnedReferences] 指定选装的备选、试穿和待定资料。
    * @returns {object[]|Promise<object[]>} 已按最终 URL 去重的多模态块。
    */
-  function buildMainChatImages(turn, groups, templates, synchronous, sentTargets, sentChoices) {
+  function buildMainChatImages(turn, groups, templates, synchronous, sentTargets, picturedItems, pinnedReferences) {
     const references = [];
     const urls = [];
     let waitsForFile = false;
+    /**
+     * 用同一条图片读取路径添加已知穿戴或参考资料，链接失败时由最终分组排除。
+     * @param {object} item 对应服饰卡片。
+     * @param {object} target 本轮发送目标。
+     * @param {() => string} readLabel 图片可发时使用的标签。
+     * @returns {void}
+     */
+    function addImage(item, target, readLabel) {
+      const url = item.frontImg || itemImageUrl(item, '正面视图') || item.backImg || itemImageUrl(item, '背面视图');
+      if (!url) return;
+      const local = url.startsWith(USER_IMAGE_ROOT);
+      if (local && synchronous) return;
+      references.push({ label: readLabel(), target, itemId: item.id });
+      urls.push(local ? mainChatLocalImage(turn, url) : url);
+      waitsForFile ||= local;
+    }
     for (const group of groups) {
       for (const target of group.targets) {
         const { alternatives, items, wearer = group.wearer } = target;
@@ -15090,25 +15990,30 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           ? renderMainChatRole(templates.imageWardrobe, group, groups, items.map(({ title }) => ({ name: title })), wearer)
           : '';
         for (const item of items) {
-          const url = item.frontImg || itemImageUrl(item, '正面视图') || item.backImg || itemImageUrl(item, '背面视图');
-          if (!url) continue;
-          const local = url.startsWith(USER_IMAGE_ROOT);
-          if (local && synchronous) continue;
-          const name = item.title;
-          const templateLabel = target.choice ? '' : heading
-            ? heading + ' · 「' + name + '」'
-            : renderMainChatRole(templates.imageSingle, group, groups, [{ name }], wearer);
-          // 自定义模板可以省略角色或标题，但共享图仍须保留完整的归属。
-          const label = templateLabel.includes(wearer) && templateLabel.includes(name)
-            ? templateLabel : wearer + '「' + name + '」' + (templateLabel ? ' · ' + templateLabel : '');
-          references.push({ label: target.trial ? MAIN_CHAT_TRIAL_LABEL + ' · ' + label : label, target, itemId: item.id });
-          urls.push(local ? mainChatLocalImage(turn, url) : url);
-          waitsForFile ||= local;
+          addImage(item, target,
+            /** @returns {string} 只为存在的图片保留模板标签。 */
+            () => {
+              const name = item.title;
+              const templateLabel = target.choice ? '' : heading
+                ? heading + ' · 「' + name + '」'
+                : renderMainChatRole(templates.imageSingle, group, groups, [{ name }], wearer);
+              // 自定义模板可以省略角色或标题，但共享图仍须保留完整的归属。
+              const label = templateLabel.includes(wearer) && templateLabel.includes(name)
+                ? templateLabel : wearer + '「' + name + '」' + (templateLabel ? ' · ' + templateLabel : '');
+              return target.trial ? MAIN_CHAT_TRIAL_LABEL + ' · ' + label : label;
+            });
         }
       }
     }
-    return waitsForFile ? Promise.all(urls).then(resolved => groupMainChatImages(references, resolved, sentTargets, sentChoices))
-      : groupMainChatImages(references, urls, sentTargets, sentChoices);
+    for (const target of pinnedReferences ?? []) {
+      for (const [index, match] of target.matches.entries()) {
+        addImage(match.item, target,
+          /** @returns {string} 无须替补姓名的指定服饰参考标签。 */
+          () => labelPinnedReference(target, match, index));
+      }
+    }
+    return waitsForFile ? Promise.all(urls).then(resolved => groupMainChatImages(references, resolved, sentTargets, picturedItems))
+      : groupMainChatImages(references, urls, sentTargets, picturedItems);
   }
 
   /**
@@ -15206,15 +16111,20 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   function recordMainChatSelectionResult(turn, patch, unavailable = '没有可发送的文字或图片。') {
     if (!turn.pinnedOutcome || turn.pinnedLogged) return;
     turn.pinnedLogged = true;
-    const { matched, ambiguous, unmatched, choice } = turn.pinnedOutcome;
-    if (matched || ambiguous || unmatched) {
+    const { matched, reasons: issues, choice } = turn.pinnedOutcome;
+    if (matched || issues.size) {
       const reasons = [];
-      if (matched) reasons.push(patch?.pinnedSent ? '已写入主请求。' : unavailable);
-      if (ambiguous) reasons.push(`${ambiguous} 处点名的服饰或穿戴归属不明确。`);
-      if (unmatched) reasons.push(`${unmatched} 处点名没有符合条件的服饰。请检查主聊天衣柜范围、服饰勾选和绑定。`);
-      // 部分点名成功时也把未解决的问题留在警告筛选中，同轮仍只写一条点名结果。
-      const issue = ambiguous || unmatched || !patch?.pinnedSent;
-      recordWardrobeLog(issue ? 'warning' : 'pinned', matched ? `命中 ${matched} 件` : '指定选装未命中', reasons.join(''));
+      const { count = 0, pending = 0, alternatives = 0 } = patch?.pinnedSent ?? {};
+      if (count) reasons.push(count === matched ? '已写入主请求。' : '已写入主请求 ' + count + ' 件。');
+      if (pending) reasons.push(pending + ' 件穿戴者待定，仅发送资料。');
+      if (alternatives) reasons.push(alternatives + ' 件作为有限备选，仅发送资料。');
+      if (matched > count) reasons.push('NO_SENDABLE_CONTENT · ' + (matched - count) + ' 件未发送。' + unavailable);
+      for (const [code, total] of issues) {
+        reasons.push(code + ' · ' + total + ' 处' + PINNED_REASON_LABELS.get(code) + '。');
+      }
+      recordWardrobeLog((matched > count || [...issues.keys()].some(code => code !== 'TITLE_AMBIGUOUS')
+        || issues.has('TITLE_AMBIGUOUS') && !alternatives) ? 'warning' : 'pinned',
+        matched ? '命中 ' + matched + ' 件' : '指定选装未命中', reasons.join(''));
     }
     if (!choice) return;
     const { people = 0, cards = 0 } = patch?.choiceSent ?? {};
@@ -15229,7 +16139,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   /**
    * 记录已经提交到主聊天载荷的实际内容。同轮的宿主事件与网络兜底共用一条注入记录。
    * @param {object} turn 本轮主聊天状态。
-   * @param {{text: string, textPosition: string, images: object[]}} patch 已提交的载荷改动。
+   * @param {object} patch 已提交的图文载荷及实际写入的服饰计数。
    * @returns {void}
    */
   function recordMainChatInjection(turn, patch) {
@@ -15258,20 +16168,21 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     if (extra && synchronous) return;
     const templates = settings.roleTemplates;
 
-    /** @param {{groups: object[], wearRecord?: object}} selection 选装结果。 @returns {object|undefined|Promise<object|undefined>} 图文注入及待确认穿戴。 */
-    function format({ groups, wearRecord }) {
+    /** @param {{groups: object[], references?: object[], wearRecord?: object}} selection 选装结果。 @returns {object|undefined|Promise<object|undefined>} 图文注入及待确认穿戴。 */
+    function format({ groups, references, wearRecord }) {
       if (turn.controller.signal.aborted) return;
       const textTargets = new Set();
       const imageTargets = new Set();
-      const imageChoices = new Map();
-      const text = contentType === 'image' ? '' : buildMainChatText(groups, templates, textTargets);
+      const picturedItems = new Map();
+      const text = contentType === 'image' ? '' : buildMainChatText(groups, templates, textTargets, references);
       const canAttach = key === 'messages' && payload.messages.some(message => message?.role === 'user');
-      const images = canAttach && contentType !== 'text' ? buildMainChatImages(turn, groups, templates, synchronous, imageTargets, imageChoices) : [];
+      const images = canAttach && contentType !== 'text'
+        ? buildMainChatImages(turn, groups, templates, synchronous, imageTargets, picturedItems, references) : [];
 
       /** 只用实际放进请求的单件卡片准备穿戴记录。 @param {object[]} blocks 已准备好的图片块。 @returns {object|undefined} 实际插入的载荷和本轮穿戴变更。 */
       const finish = blocks => {
         if (turn.controller.signal.aborted) return;
-        labelMainChatChoiceImages(blocks, imageChoices, groups, templates.imageWardrobe);
+        labelMainChatChoiceImages(blocks, picturedItems, groups, templates.imageWardrobe);
         const patch = formatMainChatPatch(payload, key, position, text, blocks);
         // 额外选装可明确清空，或在仅发图时选中无图卡。只要主回复完成，就能确认这类变化。
         if (extra) return wearRecord ? { ...patch, wearRecord } : patch;
@@ -15282,12 +16193,15 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         turn.pinnedNoContent = false;
         const updates = new Map();
         const choiceIds = new Set();
+        const sentIds = new Set();
+        const pendingIds = new Set();
+        const alternativesIds = new Set();
         let choicePeople = 0;
-        for (const { role, wearer, targets } of groups) {
+        for (const { targets } of groups) {
           for (const target of targets) {
             const sentAsText = patch.text && textTargets.has(target);
             if (target.choice) {
-              const pictured = patch.images.length && imageChoices.get(target);
+              const pictured = patch.images.length && picturedItems.get(target);
               if (sentAsText || pictured) {
                 choicePeople++;
                 if (sentAsText) for (const item of target.items) choiceIds.add(item.id);
@@ -15297,17 +16211,25 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
             }
             // 按点名顺序合并两个渠道。同部位连续点名时，重放仍以最后一次为准。
             if (sentAsText || (patch.images.length && imageTargets.has(target))) {
-              patch.pinnedSent = true;
-              if (target.alternatives) continue;
-              // 卡片的候选方用于套模板。点名的剧情人物则按自己的姓名写入穿戴。
-              const personRole = target.wearer ? 'char' : role;
-              const personName = target.wearer ?? wearer;
+              const { wearRole: personRole, wearer: personName, items } = target;
+              // 指定资料只有带真实身份且属于直接换装时才会进入这条分支。
+              sentIds.add(items[0].id);
               const key = chatWearKey(personRole, personName);
               if (!updates.has(key)) updates.set(key, { role: personRole, wearer: personName, entries: [], replace: false });
               updates.get(key).entries.push(snapshotChatWear(target.items[0]));
             }
           }
         }
+        for (const target of references) {
+          const imageIds = patch.images.length ? picturedItems.get(target) : undefined;
+          for (const { id } of target.items) {
+            if (!patch.text && !imageIds?.has(id)) continue;
+            sentIds.add(id);
+            if (target.status === 'pending_item') alternativesIds.add(id);
+            if (target.person.kind !== 'known') pendingIds.add(id);
+          }
+        }
+        patch.pinnedSent = { count: sentIds.size, pending: pendingIds.size, alternatives: alternativesIds.size };
         if (choicePeople) patch.choiceSent = { people: choicePeople, cards: choiceIds.size };
         if (updates.size) patch.wearRecord = { updates: [...updates.values()] };
         return patch;
@@ -15315,10 +16237,11 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       return Array.isArray(images) ? finish(images) : images.then(finish);
     }
     if (extra) return (turn.extraSelection ??= selectExtraMainChatOutfits(turn)).then(format);
-    const { groups, outcome } = selectMainChatOutfits(turn.input.text, P.SillyTavern.getContext());
+    const selection = turn.pinnedSelection ??= selectMainChatOutfits(turn.input.text, P.SillyTavern.getContext());
+    const { outcome } = selection;
     if (!outcome) return;
     turn.pinnedOutcome = outcome;
-    if (outcome.matched || outcome.choice?.available) return format({ groups });
+    if (outcome.matched || outcome.choice?.available) return format(selection);
     recordMainChatSelectionResult(turn);
   }
 
@@ -15562,8 +16485,8 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         const streamStopped = streamingProcessor && streamingProcessor !== turn.streamingProcessor && streamingProcessor.type === turn.type
           && (streamingProcessor.isStopped || streamingProcessor.abortController?.signal.aborted);
         const { text } = turn.input;
-        // 只在请求未通过核对时复用点名解析，普通聊天不因宿主请求格式不同而产生警告。
-        if (!streamStopped && (settings.send.extraApiMode === 'extra_api' || readMainChatTargets(text, context, mainChatMentionIndex(text)).length)) {
+        // 只在请求未通过核对时检查指定意图，普通聊天保持安静。
+        if (!streamStopped && (settings.send.extraApiMode === 'extra_api' || selectMainChatOutfits(text, context).outcome)) {
           recordWardrobeLog('warning', '未能确认本轮主聊天请求', '已收到玩家输入，但未能核对酒馆的生成请求，本轮未发送衣柜内容。');
         }
       }
