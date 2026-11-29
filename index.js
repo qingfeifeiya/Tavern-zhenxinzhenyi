@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      2.2.4
+// @version      2.2.5
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -56,6 +56,20 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   }
 
   /**
+   * 区分筛选结果为空和会话尚无记录。后者依据当前设置提示用户如何复测。
+   * @returns {string} 日志列表的空状态文字。
+   */
+  function wardrobeLogEmptyMessage() {
+    if (wardrobeLogs.length) return '此分类暂无记录。';
+    if (!pluginEnabled) return '衣柜插件已关闭。';
+    switch (settings.send.extraApiMode) {
+      case 'wardrobe_pinned': return '暂无日志。发送一句明确的换装指令后查看。';
+      case 'extra_api': return '暂无日志。发送一轮主聊天后查看。';
+      default: return '选装已关闭。可在「发送内容」中的「额外 API」选择选装模式。';
+    }
+  }
+
+  /**
    * 根据当前筛选重绘列表、总数与空状态。控件留在原位，实时记录不会夺走焦点。
    * @returns {void}
    */
@@ -79,7 +93,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     list.hidden = !rows.length;
     const empty = $('wardrobeLogEmpty');
     empty.hidden = Boolean(rows.length);
-    if (!rows.length) empty.textContent = wardrobeLogs.length ? '此分类暂无记录。' : '暂无日志。';
+    if (!rows.length) empty.textContent = wardrobeLogEmptyMessage();
   }
 
   /**
@@ -121,6 +135,19 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const CLIPBOARD_ITEM_TITLE = '粘贴的服饰';
   const ITEM_OWNER_LABELS = new Map([['User', 'USER 玩家'], ['Char', 'Char 角色'], ['both', '双人通用']]);
   const EQUIPPED_FIELDS = { user: 'equippedUser', char: 'equippedChar' };
+
+  /**
+   * 根据操作完成后的候选状态确定归属，供画廊快捷操作和新增表单共同使用。
+   * @param {boolean} equippedUser 是否在玩家候选池。
+   * @param {boolean} equippedChar 是否在角色候选池。
+   * @returns {'User'|'Char'|'both'|''} 对应归属，无候选时由调用方保留原归属。
+   */
+  const getCandidateOwner = (equippedUser, equippedChar) => {
+    if (equippedUser && equippedChar) return 'both';
+    if (equippedUser) return 'User';
+    return equippedChar ? 'Char' : '';
+  };
+
   // 存档和表单共享稳定键，界面文案调整时无需改写存档。
   const SEND_WARDROBE_SCOPES = [['all', '发送所有衣柜'], ['current', '仅发送该衣柜']];
   const SEND_POSITIONS = [['system_end', '系统提示末尾'], ['context_end', '上下文末尾'], ['user_end', '用户消息末尾']];
@@ -501,6 +528,35 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     for (let index = 2; names.has(candidate); ++index) candidate = name + ' (' + index + ')';
     return candidate;
   }
+  /**
+   * 合并取消与超时信号。旧版安卓 WebView 通过监听转发首次中断的原因。
+   * @param {AbortSignal[]} sources 可中断本次操作的信号，已中断时按传入顺序取第一个。
+   * @returns {{signal: AbortSignal, dispose?: () => void}} 复合信号和结束时释放兼容监听的入口。
+   */
+  function composeWardrobeAbortSignals(sources) {
+    if (typeof P.AbortSignal.any === 'function') return { signal: P.AbortSignal.any(sources) };
+
+    const controller = new P.AbortController();
+    const aborted = sources.find(source => source.aborted);
+    if (aborted) {
+      controller.abort(aborted.reason);
+      return { signal: controller.signal };
+    }
+
+    /** 操作完成或任一来源中断时，释放其他来源仍持有的监听。 @returns {void} */
+    function dispose() {
+      for (const source of sources) source.removeEventListener('abort', forwardAbort);
+    }
+
+    /** @param {Event} event 来源信号的中断事件。 @returns {void} 转发原始原因供调用方区分超时与取消。 */
+    function forwardAbort(event) {
+      dispose();
+      controller.abort(event.currentTarget.reason);
+    }
+
+    for (const source of sources) source.addEventListener('abort', forwardAbort);
+    return { signal: controller.signal, dispose };
+  }
 
   const ITEM_IMAGE_FIELDS = [['frontImg', '正面视图'], ['backImg', '背面视图']];
   const IMAGE_DATA = /^data:(image\/[a-z\d.+-]+);base64,([a-z\d+/]+={0,2})$/i;
@@ -621,7 +677,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    * @returns {Promise<Blob>} 外链返回的原始字节及响应媒体类型。
    */
   const readLinkedImage = async url => {
-    const signal = P.AbortSignal.any([listeners.signal, P.AbortSignal.timeout(12000)]);
+    const { signal, dispose } = composeWardrobeAbortSignals([listeners.signal, P.AbortSignal.timeout(12000)]);
     try {
       const response = await P.fetch(url, { signal, referrerPolicy: 'no-referrer' });
       if (!response.ok) throw Error('外链请求失败 (HTTP ' + response.status + ')');
@@ -630,6 +686,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (signal.reason?.name === 'TimeoutError') throw Error('外链请求超时（12 秒）', { cause: error });
       if (error.name === 'TypeError') throw Error('外链网络错误或 CORS 拦截', { cause: error });
       throw error;
+    } finally {
+      dispose?.();
     }
   };
 
@@ -873,9 +931,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    * @returns {Promise<void>} 本次恢复流程已结束。
    */
   async function restoreLegacyWardrobe({ extensionSettings, saveSettingsDebounced }, signal) {
+    let request;
     try {
+      request = composeWardrobeAbortSignals([signal, P.AbortSignal.timeout(12000)]);
       const response = await P.fetch(LEGACY_WARDROBE_PATH, {
-        cache: 'no-store', redirect: 'error', signal: P.AbortSignal.any([signal, P.AbortSignal.timeout(12000)]),
+        cache: 'no-store', redirect: 'error', signal: request.signal,
       });
       if (response.status === 404) return;
       if (!response.ok) throw Error(`读取旧衣柜失败（HTTP ${response.status}）。`);
@@ -890,6 +950,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (signal.aborted) return;
       recordWardrobeLog('warning', '恢复旧衣柜', '无法自动恢复旧衣柜，原存档已保留。下次打开空库时会重试。');
       console.warn('[甄心甄意·衣柜] 无法自动恢复旧衣柜', error);
+    } finally {
+      request?.dispose?.();
     }
   }
 
@@ -2557,12 +2619,18 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
 
   /**
    * 校验预设可保存的 HTTP 地址格式，查询参数是否可用由发起请求的入口决定。
+   * 使用构造器解析地址，以兼容未提供 URL.parse 的旧版安卓 WebView。
    * @param {string} address 预设中的 Base URL。
    * @returns {URL} 解析后的 HTTP 或 HTTPS 地址。
    */
   function parseWardrobeApiUrl(address) {
     const value = address.trim();
-    const url = /^https?:\/\//i.test(value) ? P.URL.parse(value) : null;
+    let url;
+    try {
+      if (/^https?:\/\//i.test(value)) url = new P.URL(value);
+    } catch {
+      // 解析失败与格式校验失败共用下方的中文提示。
+    }
     if (!url?.hostname || url.username || url.password) throw Error('请输入有效的 HTTP 或 HTTPS 接口地址。');
     return url;
   }
@@ -2637,7 +2705,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
    */
   async function withWardrobeRequestSignal(seconds, callerSignal, run) {
     const timeout = P.AbortSignal.timeout(seconds * 1000);
-    const signal = P.AbortSignal.any(callerSignal
+    const { signal, dispose } = composeWardrobeAbortSignals(callerSignal
       ? [callerSignal, listeners.signal, timeout] : [listeners.signal, timeout]);
     try {
       signal.throwIfAborted();
@@ -2650,6 +2718,8 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
         throw new P.DOMException('请求超时（' + seconds + ' 秒）', 'TimeoutError');
       }
       throw error;
+    } finally {
+      dispose?.();
     }
   }
 
@@ -6405,13 +6475,13 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     if (!pending?.length) return;
 
     const references = referencedImagePaths();
-    const signal = P.AbortSignal.any([listeners.signal, P.AbortSignal.timeout(12000)]);
+    const { signal, dispose } = composeWardrobeAbortSignals([listeners.signal, P.AbortSignal.timeout(12000)]);
     const completed = new Set();
     await Promise.all(pending.map(async path => {
       // 共享图片仍在使用，保留清单项，等最后一个引用移除后再清理。
       if (references.has(path)) return;
       if (await deleteServerImage(path, references, signal)) completed.add(path);
-    }));
+    })).finally(dispose);
     if (listeners.signal.aborted || !completed.size) return;
 
     // 删除请求期间可能又有图片被替换，必须基于最新快照保留新增的清理项。
@@ -6591,7 +6661,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const deleteItems = (ids, options) => commitItemChanges(NO_ITEM_UPDATES, new Set(ids), options);
 
     /**
-     * 用同一个目标状态更新选中的服饰，已被删除的目标直接跳过。
+     * 统一更新选中的服饰，将候选状态和归属一起保存，已被删除的目标直接跳过。
      * @param {Iterable<string>} ids 操作目标。
      * @param {'user'|'char'} [target] 候选的一方，省略时切换收藏。
      * @param {boolean} [enabled] 显式指定状态，省略时全部已有则取消，否则统一加入。
@@ -6616,10 +6686,16 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
         let next = current;
         for (const id of targets) {
           const item = current.get(id);
-          if (!item || item[field] === nextEnabled) continue;
+          if (!item) continue;
+          // 批量加入也要同步已勾选的卡；取消时只有实际移除候选才更新归属。
+          // 两边均未勾选时保留最后归属，避免卡片因退出候选而换页。
+          const owner = target && (nextEnabled || item[field])
+            ? getCandidateOwner(target === 'user' ? nextEnabled : item.equippedUser,
+              target === 'char' ? nextEnabled : item.equippedChar) || item.owner
+            : item.owner;
+          if (item[field] === nextEnabled && item.owner === owner) continue;
           if (next === current) next = new Map(current);
-          // 候选池与归属页独立，切换开关时保留归属和另一方状态。
-          next.set(id, { ...item, [field]: nextEnabled });
+          next.set(id, { ...item, [field]: nextEnabled, owner });
         }
         return next;
       }, { type: 'shortcut', ids: targets });
@@ -11266,7 +11342,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   listeners.signal.addEventListener('abort', () => syncAddImagePreviews(false), { once: true });
 
   /**
-   * 校验新建表单，将手动编辑的结果、生成内容和归属写入同一份服饰草稿。
+   * 校验新建表单，将编辑结果、候选状态和对应归属写入同一份服饰草稿。
    * @param {SubmitEvent} event 新服装表单提交。
    * @returns {Promise<void>} 已添加服装，或保留输入供用户修改。
    */
@@ -11304,11 +11380,13 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const pendingTag = addTagEditor.readPending();
     if (pendingTag && !tags.includes(pendingTag)) tags.push(pendingTag);
     const rating = $('addRatingPicker');
+    const equippedUser = event.submitter?.value === 'user';
+    const equippedChar = event.submitter?.value === 'char';
     const item = Object.assign(createItem(createId('WD-'), wardrobeId), {
       title, tags,
-      owner: $('addOwner').value,
-      equippedUser: event.submitter?.value === 'user',
-      equippedChar: event.submitter?.value === 'char',
+      // 「添加并归属」以按钮选中的候选方为准，普通添加取下拉框的选择。
+      owner: getCandidateOwner(equippedUser, equippedChar) || $('addOwner').value,
+      equippedUser, equippedChar,
       category: $('addCategory').value,
       wearSlot: $('addWearSlot').value,
       rating: readRatingPicker(rating),
@@ -13924,11 +14002,16 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       $('fabPluginError').hidden = false;
     }
   };
-  const MAIN_CHAT_SENTENCE_PARTS = /(《[^》\n]+》|「[^」\n]+」|[。！？!?；;\n])/u;
-  const MAIN_CHAT_CLAUSE_PARTS = /(《[^》\n]+》|「[^」\n]+」|[、，,])/u;
-  const MAIN_CHAT_TARGET_PARTS = /(《[^》\n]+》|「[^」\n]+」|(?:以及|和(?!服)|与|及))/u;
-  const MAIN_CHAT_CHANGE = /^(.*?)\s*(?:换上|穿上|改穿|换成|换回|披上|戴上|换|穿)了?\s*(.+)$/u;
-  const MAIN_CHAT_QUOTED = /^(?:《([^》]+)》|「([^」]+)」)$/u;
+  const MAIN_CHAT_QUOTE = /《[^》\n]+》|「[^」\n]+」|“[^”\n]+”|"[^"\n]+"/gu;
+  const MAIN_CHAT_SENTENCE_PARTS = new RegExp('(' + MAIN_CHAT_QUOTE.source + '|[。！？!?；;\\n])', 'u');
+  const MAIN_CHAT_CLAUSE_PARTS = new RegExp('(' + MAIN_CHAT_QUOTE.source + '|[、，,])', 'u');
+  const MAIN_CHAT_TARGET_PARTS = new RegExp('(' + MAIN_CHAT_QUOTE.source + '|以及|和(?!服)|与|及)', 'u');
+  const MAIN_CHAT_ACTION = /(?:换上|穿上|改穿|换成|换回|披上|戴上|换|穿)了?/u;
+  const MAIN_CHAT_QUOTED = new RegExp('^(?:' + MAIN_CHAT_QUOTE.source + ')$', 'u');
+  const MAIN_CHAT_STANDALONE = /^(?:《[^》]+》|「[^」]+」)$/u;
+  const MAIN_CHAT_OBJECT_PREFIX = /(?:把[^把]*|(?:拿出|拿起|取出|挑出|选出|选中)(?:\s*[这那](?:一)?[件条套款身])?|[这那](?:一)?[件条套款身])\s*$/u;
+  const MAIN_CHAT_ACTION_CONNECTOR = /(?:那就|拿去|嘿嘿|嘻嘻|哈哈|就|也|便|先|去|试着|给)\s*$/u;
+  const MAIN_CHAT_REFERENTIAL_TAIL = /^(?:(?:[^《「“"]+的)?[这那](?:一)?[件条套款身]\s*)?(?:试试|试一下|看看(?:效果)?)?\s*(?:吧|啦)?$/u;
   const MAIN_CHAT_SUBJECT_PREFIX = /^(?:现在|立即|这轮|这次|今天|先|再|然后|接着|不过|但是|另外|请|麻烦|帮忙)\s*/u;
   const MAIN_CHAT_RECIPIENT = /^(?:让|给|帮|替|叫)\s*/u;
   const MAIN_CHAT_SUBJECT_SUFFIX = /(?:现在|今天|这轮|这次|已经|刚刚|又|再)\s*$/u;
@@ -13941,6 +14024,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   const MAIN_CHAT_INDEPENDENT = /^(?:现在|立即|这轮|这次|不过|但是|另外)/u;
   const MAIN_CHAT_NON_DIRECTIVE = /^(?:请问|能否|可否|是否|要不要|能不能|可不可以|怎么|为什么|记得|之前|以前|过去|上次|当时|曾经|原来|不要|不用|别|不再|不想|不必|不|没)/u;
   const MAIN_CHAT_QUESTION_TAIL = /(?:吗|么|如何|怎么样|好不好|可不可以|行不行|可以吗|好么|好吗)\s*$/u;
+  const MAIN_CHAT_FOLLOWUP_QUESTION = /^(?:可以|好|行|怎么样|能不能|试试|试一下)/u;
   const MAIN_CHAT_QUANTITY = /^(?:(?:[这那]|[一两壹1]|同|另)(?:一)?[件条套顶双副只款身袭个]|(?:偏|更|稍微)?(?:一点点|稍微))\s*/u;
   const MAIN_CHAT_GENERIC_CLOTHES = /^(?:(?:另?一?[件套身]\s*)?新?(?:衣服|衣裳|服装)|个?装)$/u;
   const MAIN_CHAT_NARRATION = /^(?:了|过|梭|透|越|插|的|着|行|个话题|算)|(?:之后|以后|的时候|时的|的[我你他她人]|的样子|的照片|的姑娘|走过来|走过去|走进|走出|进屋|出门|挂在|放在|看起来|很好看|很漂亮|很合适)/u;
@@ -13970,9 +14054,10 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
    * 识别聊天双方及肯定换装短句中的剧情称呼。剧情称呼留到库存匹配时确认归属。
    * @param {string} prefix 换装动词之前的文字。
    * @param {object} context 当前玩家名和角色名。
+   * @param {boolean} [flexible] 补全动作时允许去掉连接衣名与动词的副词。
    * @returns {{role: 'user'|'char'|''|null, wearer?: string, recipient?: boolean}|undefined} 空角色表示省略人物，剧情称呼留给点名匹配或候选筛选。
    */
-  function mainChatSubject(prefix, { name1, name2 }) {
+  function mainChatSubject(prefix, { name1, name2 }, flexible = false) {
     let subject = prefix.trim();
     while (MAIN_CHAT_SUBJECT_PREFIX.test(subject)) subject = subject.replace(MAIN_CHAT_SUBJECT_PREFIX, '');
     const hasRecipient = MAIN_CHAT_RECIPIENT.test(subject);
@@ -13983,11 +14068,13 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const player = normalizeMainChatName(name1 || '');
     const character = normalizeMainChatName(name2 || '');
     let name = normalizeMainChatName(subject);
-    while (name !== player && name !== character && MAIN_CHAT_SUBJECT_SUFFIX.test(subject)) {
-      subject = subject.replace(MAIN_CHAT_SUBJECT_SUFFIX, '').trim();
+    while (subject && name !== player && name !== character) {
+      const suffix = flexible && MAIN_CHAT_ACTION_CONNECTOR.test(subject) ? MAIN_CHAT_ACTION_CONNECTOR : MAIN_CHAT_SUBJECT_SUFFIX;
+      if (!suffix.test(subject)) break;
+      subject = subject.replace(suffix, '').trim();
       name = normalizeMainChatName(subject);
     }
-    if (!name) return;
+    if (!name) return flexible ? { role: hasRecipient ? null : '' } : undefined;
     if (subject === '我') return { role: 'user' };
     const user = name === player;
     const char = name === character;
@@ -14007,8 +14094,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   function mainChatTarget(text, canChoose) {
     const phrase = text.trim().replace(/\s*(?:吧|啦)$/u, '').trim();
     const target = phrase.replace(MAIN_CHAT_QUANTITY, '');
-    const quoted = MAIN_CHAT_QUOTED.exec(target);
-    if (quoted) return normalizeMainChatTitle(quoted[1] ?? quoted[2]) || undefined;
+    if (MAIN_CHAT_QUOTED.test(target)) return normalizeMainChatTitle(target.slice(1, -1)) || undefined;
     if (canChoose && MAIN_CHAT_GENERIC_CLOTHES.test(phrase)) return '';
     if (!/^[\p{L}\p{N}\s\p{Pd}_.·]+$/u.test(target) || MAIN_CHAT_NARRATION.test(target)
       || MAIN_CHAT_QUESTION_TAIL.test(target) || MAIN_CHAT_NON_DIRECTIVE.test(target)) return;
@@ -14016,48 +14102,164 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
   }
 
   /**
+   * 分解直接点名列表。只要其中一项无法按衣名解释，就交回所在动作的解析分支。
+   * @param {string} text 动作后的文字或列表续句。
+   * @param {boolean} canChoose 是否允许识别为自选。
+   * @returns {string[]|undefined} 衣名比较键，空字符串表示自选。
+   */
+  function mainChatQueries(text, canChoose) {
+    const words = splitMainChatClauses(text, MAIN_CHAT_TARGET_PARTS, /^(?:以及|和|与|及)$/u);
+    const queries = words.map(({ text: word }) => mainChatTarget(word, canChoose));
+    return queries.length && queries.every(query => query !== undefined) ? queries : undefined;
+  }
+
+  /**
+   * 查找引号与完整标题之外的换装动词，保留原始文字的主语和动词后内容。
+   * @param {string} text 当前分句。
+   * @param {string} [masked] 用等长空格遮住标题后的分句，省略时只遮住引号。
+   * @returns {{index: number, prefix: string, tail: string, maskedTail: string}|undefined} 动作位置及其前后文。
+   */
+  function mainChatAction(text, masked = text.replace(MAIN_CHAT_QUOTE, quote => ' '.repeat(quote.length))) {
+    const action = MAIN_CHAT_ACTION.exec(masked);
+    if (!action) return;
+    const end = action.index + action[0].length;
+    return { index: action.index, prefix: text.slice(0, action.index), tail: text.slice(end).trim(),
+      maskedTail: masked.slice(end).trim() };
+  }
+
+  /**
+   * 为当轮出现的完整衣名生成字面匹配器。保留未入选的标题作为解析边界，资格在选装阶段统一判断。
+   * @param {string} input 本轮玩家文字。
+   * @returns {{titles: Set<string>, pattern: RegExp}|undefined} 当轮提及的标题和识别其原文位置的表达式。
+   */
+  function mainChatMentionIndex(input) {
+    if (!MAIN_CHAT_ACTION.test(input)) return;
+    const normalized = normalizeMainChatTitle(input);
+    const titles = new Set();
+    for (const { title } of ITEMS_BY_ID.values()) {
+      const key = normalizeMainChatTitle(title);
+      if (key && normalized.includes(key)) titles.add(key);
+    }
+    if (!titles.size) return;
+    // 只编译当轮出现的标题，长标题优先，避免把同位置的短标题误认成另一件衣服。
+    const bare = [...titles].filter(title => [...title].length > 1 && !MAIN_CHAT_GENERIC_CLOTHES.test(title))
+      .sort((left, right) => right.length - left.length)
+      .map(title => Array.from(title, char => RegExp.escape(char)).join('[\\s\\p{Pd}_]*'));
+    return { titles, pattern: new RegExp([MAIN_CHAT_QUOTE.source, ...bare].join('|'), 'giu') };
+  }
+
+  /**
+   * 用同句里的完整衣名补全带修饰语或省略宾语的动作。直接点名列表仍由原有解析处理。
+   * @param {object[]} clauses 同句各分句及语气标记。
+   * @param {object} context 当前聊天双方姓名。
+   * @param {{titles: Set<string>, pattern: RegExp}} index 当轮的完整衣名索引。
+   * @returns {Map<number, object|null>} 动作分句的补全结果，空值表示衣名分句已经被该动作使用。
+   */
+  function completeMainChatTargets(clauses, context, { titles, pattern }) {
+    const completed = new Map();
+    const parts = clauses.map(({ clause, action, blocked, question }, index) => {
+      const text = clause.normalize('NFKC');
+      const mentions = [];
+      const masked = text.replace(pattern, (word, start) => {
+        const quoted = MAIN_CHAT_QUOTED.test(word);
+        const query = normalizeMainChatTitle(quoted ? word.slice(1, -1) : word);
+        if (titles.has(query)) mentions.push({ query, start, end: start + word.length, index });
+        return ' '.repeat(word.length);
+      });
+      const change = action && mainChatAction(text, masked);
+      const boundary = blocked || question || (!change && MAIN_CHAT_REPORTED_SUBJECT.test(masked));
+      return { index, mentions, change, boundary, action };
+    });
+    const anchors = parts.filter(({ action, boundary }) => action || boundary);
+    for (const [offset, part] of anchors.entries()) {
+      const { index, mentions, change, boundary } = part;
+      const followup = clauses[index + 1];
+      if (!change || boundary || MAIN_CHAT_NARRATION.test(change.maskedTail)
+        || (followup?.question && !followup.action && MAIN_CHAT_FOLLOWUP_QUESTION.test(followup.clause))) continue;
+      const { prefix, tail } = change;
+      const before = mentions.filter(({ end }) => end <= change.index);
+      if (!before.length) {
+        const direct = new Set(mainChatQueries(tail, true));
+        if (direct.has('') || mentions.some(({ query }) => direct.has(query))) continue;
+      }
+
+      let names = mentions;
+      if (!names.length && MAIN_CHAT_REFERENTIAL_TAIL.test(tail)) {
+        // 另一动作、问句或条件分句截断关联；夹在两个动作之间的衣名继续按原有列表解析。
+        const previous = anchors[offset - 1];
+        const next = anchors[offset + 1];
+        const start = previous?.action ? index : (previous?.index ?? -1) + 1;
+        const end = next?.action ? index + 1 : next?.index ?? parts.length;
+        names = parts.slice(start, end).flatMap(({ mentions }) => mentions);
+      }
+      if (!names.length) continue;
+      // 前置宾语与动作前的称呼共享分句，删除宾语后再判断实际穿戴者。
+      const subjectText = before.reduceRight((value, { start, end }) =>
+        value.slice(0, start).replace(MAIN_CHAT_OBJECT_PREFIX, '') + value.slice(end), prefix);
+      const subject = mainChatSubject(subjectText, context, true);
+      if (!subject) continue;
+      const queries = new Set(names.map(({ query }) => query));
+      completed.set(index, { ...subject, query: names[0].query, exact: true, ambiguous: queries.size > 1 });
+      for (const { index: source } of names) {
+        if (source !== index) completed.set(source, null);
+      }
+    }
+    return completed;
+  }
+
+  /**
    * 将本轮已确认的原始玩家文字转换为逐条点名，分离问句和条件从句的作用范围。
    * @param {string} text 玩家实际发送的文字。
    * @param {object} context 当前聊天双方姓名。
-   * @returns {{role: string|null, wearer?: string, recipient?: boolean, query: string}[]} 按输入顺序排列的点名和自选请求。
+   * @param {{titles: Set<string>, pattern: RegExp}} [mentionIndex] 指定选装用于补全的当轮衣名索引。
+   * @returns {{role: string|null, wearer?: string, recipient?: boolean, query: string, exact?: boolean, ambiguous?: boolean}[]} 按输入顺序排列的点名和自选请求。
    */
-  function readMainChatTargets(text, context) {
+  function readMainChatTargets(text, context, mentionIndex) {
     const targets = [];
     for (const sentence of splitMainChatClauses(text, MAIN_CHAT_SENTENCE_PARTS, /^[。！？!?；;\n]$/u)) {
       let pending;
       let conditional = false;
-      const clauses = splitMainChatClauses(sentence.text, MAIN_CHAT_CLAUSE_PARTS, /^[、，,]$/u);
-      for (let index = 0; index < clauses.length; index++) {
-        const { text: clause } = clauses[index];
-        const last = index === clauses.length - 1;
+      const clauses = splitMainChatClauses(sentence.text, MAIN_CHAT_CLAUSE_PARTS, /^[、，,]$/u).map(({ text: clause }, index, parts) => {
+        const last = index === parts.length - 1;
         const question = MAIN_CHAT_QUESTION_TAIL.test(clause) || (last && /[？?]/u.test(sentence.end));
-        const standalone = MAIN_CHAT_QUOTED.test(clause);
-        const change = standalone ? null : MAIN_CHAT_CHANGE.exec(clause);
         const condition = MAIN_CHAT_CONDITION.test(clause);
         conditional = condition || (conditional && !MAIN_CHAT_INDEPENDENT.test(clause));
         const blocked = conditional || MAIN_CHAT_NON_DIRECTIVE.test(clause);
+        return { clause, question, blocked, action: mainChatAction(clause) };
+      });
+      const hasAction = clauses.some(({ action }) => action);
+      const completed = mentionIndex && hasAction ? completeMainChatTargets(clauses, context, mentionIndex) : undefined;
+      for (const [index, { clause, question, blocked, action }] of clauses.entries()) {
+        if (completed?.has(index)) {
+          const target = completed.get(index);
+          if (target) {
+            if (pending && !pending.question) targets.push(...pending.targets);
+            pending = undefined;
+            targets.push(target);
+          }
+          continue;
+        }
+        const standalone = MAIN_CHAT_QUOTED.test(clause);
         // 引号独立成句才可创建指令。在逗号列表内，后续引号继续使用本组已确认的主语。
-        const standaloneStart = standalone && index === 0;
+        const standaloneStart = index === 0 && !hasAction && MAIN_CHAT_STANDALONE.test(clause);
         if (standalone && !standaloneStart && !pending) continue;
-        if (change || standaloneStart || blocked) {
+        if (action || standaloneStart || blocked) {
           // 新指令或独立子句结束上一组，疑问只作用于其所属指令及目标列表。
           if (pending && !pending.question) targets.push(...pending.targets);
-          const subject = change ? mainChatSubject(change[1], context) : { role: '' };
+          const subject = action ? mainChatSubject(action.prefix, context, Boolean(mentionIndex)) : { role: '' };
           pending = !blocked && subject ? { subject, question, targets: [] } : undefined;
           if (!pending) continue;
         } else if (!pending || MAIN_CHAT_QUESTION_TAIL.test(clause)) {
-          if (pending && !pending.question && !/^(?:可以|好|行|怎么样|能不能)/u.test(clause)) targets.push(...pending.targets);
+          if (pending && !pending.question && !MAIN_CHAT_FOLLOWUP_QUESTION.test(clause)) targets.push(...pending.targets);
           pending = undefined;
-          conditional = false;
           continue;
         }
 
-        const words = splitMainChatClauses(change ? change[2] : clause, MAIN_CHAT_TARGET_PARTS, /^(?:以及|和|与|及)$/u);
-        const queries = words.map(({ text: word }) => mainChatTarget(word, Boolean(change)));
-        if (queries.length && queries.every(query => query !== undefined)) {
+        const queries = mainChatQueries(action ? action.tail : clause, Boolean(action));
+        if (queries) {
           pending.question ||= question;
           for (const query of queries) pending.targets.push({ ...pending.subject, query });
-        } else if (change || standaloneStart) pending = undefined;
+        } else if (action || standaloneStart) pending = undefined;
       }
       if (pending && !pending.question) targets.push(...pending.targets);
     }
@@ -14144,7 +14346,7 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
    * @returns {{groups: object[], outcome?: object}} 分角色结果及脱敏日志所需的计数。
    */
   function selectMainChatOutfits(input, context) {
-    const targets = readMainChatTargets(input, context);
+    const targets = readMainChatTargets(input, context, mainChatMentionIndex(input));
     const groups = chatWearPeople(context).map(person => ({ ...person, targets: [] }));
     if (!targets.length) return { groups };
     const outcome = { matched: 0, ambiguous: 0, unmatched: 0 };
@@ -14163,14 +14365,15 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
     const specified = new Set();
     const choices = [];
     for (const target of targets) {
-      const { role, query, wearer, recipient } = target;
+      const { role, query, wearer, recipient, exact, ambiguous } = target;
       if (!query) {
         choices.push(target);
         continue;
       }
       const subject = wearer ?? groupByRole.get(role)?.wearer;
       if (subject) specified.add(normalizeMainChatName(subject));
-      if (role === null && (!wearer || recipient)) {
+      if (ambiguous || role === null && (!wearer || recipient)) {
+        if (role === '') specified.add('');
         outcome.ambiguous++;
         continue;
       }
@@ -14181,7 +14384,8 @@ input.sw:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
       for (const candidate of candidates) {
         if (role && role !== candidate.group.role) continue;
         if ((alias || candidate.group.role === 'char') && candidate.boundNames && !candidate.boundNames.has(alias || character)) continue;
-        const score = scoreMainChatTitle(query, chars, candidate);
+        // 补全时已经识别了完整衣名，即使该卡不在候选范围内，也不能改选相似的其他卡。
+        const score = exact ? (candidate.title === query ? 4 : 0) : scoreMainChatTitle(query, chars, candidate);
         // 用服饰反推归属时只接受全名或有效包含。模糊匹配保留给已确认的主语。
         if (!score || (alias && score < 2)) continue;
         if (score > best + MAIN_CHAT_MATCH_EPSILON) {
@@ -14528,6 +14732,9 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           recordWardrobeLog('pick', `耗时 ${Math.round(P.performance.now() - start)} ms`,
             decision.summary.length ? decision.summary.join('；') + '。' : '沿用当前穿戴。');
         }
+      } else {
+        // 宿主事件与网络兜底共用这次选装，空池只会记录一次，主聊天仍可继续。
+        recordWardrobeLog('warning', '额外选衣未发送', '没有合格的候选服饰，也没有已记录的穿戴。请检查主聊天衣柜范围、服饰勾选和绑定。');
       }
     } catch {
       if (!signal.aborted) {
@@ -14814,7 +15021,10 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    */
   function mainChatLocalImage(turn, path) {
     if (!turn.imageReads.has(path)) {
-      turn.imageSignal ??= P.AbortSignal.any([turn.controller.signal, P.AbortSignal.timeout(MAIN_CHAT_IMAGE_TIMEOUT_MS)]);
+      // 同轮信号可跨多次组装复用，轮次结束或读图超时会释放兼容监听。
+      turn.imageSignal ??= composeWardrobeAbortSignals([
+        turn.controller.signal, P.AbortSignal.timeout(MAIN_CHAT_IMAGE_TIMEOUT_MS),
+      ]).signal;
       const signal = turn.imageSignal;
       turn.imageReads.set(path, readWardrobeAiImages([path], signal).then(
         ([{ mime, base64 }]) => 'data:' + mime + ';base64,' + base64,
@@ -15001,8 +15211,10 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const reasons = [];
       if (matched) reasons.push(patch?.pinnedSent ? '已写入主请求。' : unavailable);
       if (ambiguous) reasons.push(`${ambiguous} 处点名的服饰或穿戴归属不明确。`);
-      if (unmatched) reasons.push(`${unmatched} 处点名没有符合条件的服饰。`);
-      recordWardrobeLog('pinned', matched ? `命中 ${matched} 件` : '未命中', reasons.join(''));
+      if (unmatched) reasons.push(`${unmatched} 处点名没有符合条件的服饰。请检查主聊天衣柜范围、服饰勾选和绑定。`);
+      // 部分点名成功时也把未解决的问题留在警告筛选中，同轮仍只写一条点名结果。
+      const issue = ambiguous || unmatched || !patch?.pinnedSent;
+      recordWardrobeLog(issue ? 'warning' : 'pinned', matched ? `命中 ${matched} 件` : '指定选装未命中', reasons.join(''));
     }
     if (!choice) return;
     const { people = 0, cards = 0 } = patch?.choiceSent ?? {};
@@ -15031,7 +15243,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   }
 
   /**
-   * 为已验证的请求读取衣柜并准备图文。事件与异步网络兜底共用同一个额外选装任务。
+   * 标记本轮已有可验证的请求，再读取衣柜并准备图文。两条发送路径共用同一个额外选装任务。
    * @param {object} payload 酒馆准备提交的生成参数。
    * @param {object} turn 该请求所属轮次。
    * @param {boolean} synchronous 同步 XHR 不能等待模型或本地图。
@@ -15041,6 +15253,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     const key = mainChatPayloadKey(payload);
     const { position, contentType } = settings.send;
     if (!key) return;
+    turn.payloadVerified = true;
     const extra = settings.send.extraApiMode === 'extra_api';
     if (extra && synchronous) return;
     const templates = settings.roleTemplates;
@@ -15316,28 +15529,43 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     }
 
     /**
-     * 核对结束事件属于本轮主聊天后，补记尚未出站的选装结果并释放轮次。
-     * @returns {void}
+     * 核对结束事件属于本轮主聊天后，补记尚未出站的选装结果或请求未通过核对的原因。
+     * @returns {Promise<void>} 本轮已收尾，或继续等待主聊天结束。
      */
-    function end() {
-      if (!active) return;
-      const { chat, streamingProcessor } = P.SillyTavern.getContext();
+    async function end() {
+      const turn = active;
+      if (!turn) return;
+      if (!turn.payloadVerified) {
+        // 酒馆点击停止时会先触发结束，再发出停止事件。等同步停止流程撤销轮次后再判断是否缺少请求。
+        await Promise.resolve();
+        if (turn !== active) return;
+      }
+      const context = P.SillyTavern.getContext();
+      const { chat, streamingProcessor } = context;
       // 流式成功时宿主先恢复发送按钮，之后才清理正文、渲染楼层与保存聊天。
-      if (active.wearRecord && streamingProcessor && streamingProcessor !== active.streamingProcessor
-        && streamingProcessor.type === active.type && completedStream(streamingProcessor)) {
-        active.awaitingFinalReply = true;
+      if (turn.wearRecord && streamingProcessor && streamingProcessor !== turn.streamingProcessor
+        && streamingProcessor.type === turn.type && completedStream(streamingProcessor)) {
+        turn.awaitingFinalReply = true;
         return;
       }
-      if (active.mixed) {
+      if (turn.mixed) {
         // 并行静默生成也会发结束事件。未看到本轮主回复时继续等待。
         const last = chat?.findLast(row => !row?.is_system);
         if (!last || last.is_user) return;
-        const previous = active.previousReply;
+        const previous = turn.previousReply;
         if (previous ? last === previous.row && last.mes === previous.text && last.swipe_id === previous.swipe
-          : chat.length <= active.boundary + 1) return;
+          : chat.length <= turn.boundary + 1) return;
       }
-      if (active.pinnedOutcome && !active.pinnedLogged && live(active)) {
-        recordMainChatSelectionResult(active, undefined, active.pinnedNoContent ? undefined : '服饰资料未能写入主请求。');
+      if (turn.pinnedOutcome && !turn.pinnedLogged && live(turn)) {
+        recordMainChatSelectionResult(turn, undefined, turn.pinnedNoContent ? undefined : '服饰资料未能写入主请求。');
+      } else if (!turn.payloadVerified && !turn.injectionWarningLogged && live(turn)) {
+        const streamStopped = streamingProcessor && streamingProcessor !== turn.streamingProcessor && streamingProcessor.type === turn.type
+          && (streamingProcessor.isStopped || streamingProcessor.abortController?.signal.aborted);
+        const { text } = turn.input;
+        // 只在请求未通过核对时复用点名解析，普通聊天不因宿主请求格式不同而产生警告。
+        if (!streamStopped && (settings.send.extraApiMode === 'extra_api' || readMainChatTargets(text, context, mainChatMentionIndex(text)).length)) {
+          recordWardrobeLog('warning', '未能确认本轮主聊天请求', '已收到玩家输入，但未能核对酒馆的生成请求，本轮未发送衣柜内容。');
+        }
       }
       cancel();
     }
