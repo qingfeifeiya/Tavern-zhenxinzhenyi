@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      2.2.6
+// @version      2.2.7
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -65,7 +65,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     switch (settings.send.extraApiMode) {
       case 'wardrobe_pinned': return '暂无日志。发送一句明确的换装指令后查看。';
       case 'extra_api': return '暂无日志。发送一轮主聊天后查看。';
-      default: return '选装已关闭。可在「发送内容」中的「额外 API」选择选装模式。';
+      default: return '选装已关闭。可在「发送内容」中的「选装模式」选择换装方式。';
     }
   }
 
@@ -129,7 +129,53 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // 设置键和图片库使用同名命名空间，区别于旧浏览器快照。
   const STORAGE_KEY = 'zhenxin.wardrobe';
   const DEFAULT_WARDROBE_ID = 'wb-main';
+  const ALL_WARDROBES_SCOPE = '__all__';
+  const ALL_WARDROBES_LABEL = '所有衣柜';
   const WARDROBE_GROUP_LABEL = '组合衣柜';
+  // 构建时自动同步入口头部 @version；运行时优先读取实际脚本的 @version，确保仅改发布头也能自动更新。
+  const WARDROBE_BUILD_VERSION = '0.0.0';
+  /** @returns {string} 当前运行脚本的版本号（不含前缀 V）。 */
+  const resolveWardrobeVersion = () => {
+    const matchHeader = text => /^\s*\/\/\s*@version\s+v?(\d+(?:\.\d+)+)/im.exec(text ?? '')?.[1] ?? '';
+    const matchInline = text => /\bv?(\d+\.\d+(?:\.\d+)+)\b/i.exec(text ?? '')?.[1] ?? '';
+    const pick = candidate => candidate && candidate !== '0.0.0' ? candidate : '';
+    try {
+      const scripts = typeof document !== 'undefined' ? [document.currentScript, ...(document.scripts ?? [])] : [];
+      for (const el of scripts) {
+        const found = pick(matchHeader(el?.textContent));
+        if (found) return found;
+      }
+      const scriptId = typeof getScriptId === 'function' ? getScriptId() : '';
+      const scriptName = typeof getScriptName === 'function' ? getScriptName() : '';
+      const scriptInfo = typeof getScriptInfo === 'function' ? getScriptInfo() : '';
+      const getTrees = typeof getScriptTrees === 'function' ? getScriptTrees : P.TavernHelper?.getScriptTrees;
+      if (typeof getTrees === 'function') {
+        const walk = nodes => {
+          for (const node of nodes ?? []) {
+            if (node?.type === 'folder') {
+              const nested = walk(node.scripts);
+              if (nested) return nested;
+            } else if (node?.type === 'script'
+              && (scriptId ? node.id === scriptId : (scriptName ? node.name === scriptName : node.content?.includes(STORAGE_KEY)))) {
+              const found = pick(matchHeader(node.content));
+              if (found) return found;
+            }
+          }
+          return '';
+        };
+        for (const type of ['global', 'preset', 'character']) {
+          try {
+            const found = walk(getTrees({ type }));
+            if (found) return found;
+          } catch {}
+        }
+      }
+      const meta = pick(matchInline(scriptName)) || pick(matchInline(scriptInfo));
+      if (meta) return meta;
+    } catch {}
+    return WARDROBE_BUILD_VERSION;
+  };
+  const SCRIPT_VERSION = resolveWardrobeVersion();
   const HTTP_IMAGE_PREFIX = /^https?:\/\//i;
   // 剪贴板新卡和批量识图共用占位标题，便于只填补真正的占位值。
   const CLIPBOARD_ITEM_TITLE = '粘贴的服饰';
@@ -137,7 +183,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const EQUIPPED_FIELDS = { user: 'equippedUser', char: 'equippedChar' };
 
   /**
-   * 根据操作完成后的候选状态确定归属，供画廊快捷操作和新增表单共同使用。
+   * 根据候选状态确定归属，供详情回填、存档读取和候选操作共同使用。
    * @param {boolean} equippedUser 是否在玩家候选池。
    * @param {boolean} equippedChar 是否在角色候选池。
    * @returns {'User'|'Char'|'both'|''} 对应归属，无候选时由调用方保留原归属。
@@ -147,6 +193,26 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (equippedUser) return 'User';
     return equippedChar ? 'Char' : '';
   };
+
+  /**
+   * 生成应当一起写入的归属字段。退出最后一个候选池时，卡片仍放在原归属页。
+   * @param {string} owner 无候选时沿用的画廊归属。
+   * @param {boolean} equippedUser 是否加入玩家候选池。
+   * @param {boolean} equippedChar 是否加入角色候选池。
+   * @returns {{owner: string, equippedUser: boolean, equippedChar: boolean}} 一组完整的归属字段。
+   */
+  const itemCandidateFields = (owner, equippedUser, equippedChar) => ({
+    owner: getCandidateOwner(equippedUser, equippedChar) || owner, equippedUser, equippedChar,
+  });
+
+  /**
+   * 将下拉框的四种选择还原成候选开关，为清空候选保留原画廊归属。
+   * @param {string} owner 单品已保存的画廊归属。
+   * @param {'User'|'Char'|'both'|''} selection 候选选项，空字符串代表无候选。
+   * @returns {{owner: string, equippedUser: boolean, equippedChar: boolean}} 本次选择对应的归属字段。
+   */
+  const candidateSelectionFields = (owner, selection) => itemCandidateFields(owner,
+    selection === 'User' || selection === 'both', selection === 'Char' || selection === 'both');
 
   // 存档和表单共享稳定键，界面文案调整时无需改写存档。
   const SEND_WARDROBE_SCOPES = [['all', '发送所有衣柜'], ['current', '仅发送该衣柜']];
@@ -272,8 +338,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    * @property {string} activeId 当前内置或已保存主题的 ID。
    * @property {(WardrobeTheme & {id: string})[]} custom 已保存的自定义主题。
    */
+  const DEFAULT_CATEGORY_DOT = '#a1a1aa';
+  const UNSPECIFIED_CATEGORY = { id: '', name: '未指定', dot: DEFAULT_CATEGORY_DOT };
+  const OUTFIT_SPLIT_REMOVE_VALUE = '__wardrobe_remove_child__';
   const CATEGORIES = [
-    { name: '日常便装', dot: '#a1a1aa' },
+    { name: '日常便装', dot: DEFAULT_CATEGORY_DOT },
     { name: '正装礼服', dot: '#60a5fa' },
     { name: '职业制服', dot: '#34d399' },
     { name: '居家睡衣', dot: '#f472b6' },
@@ -283,21 +352,25 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const BUILTIN_CATEGORY_NAMES = new Set(CATEGORIES.map(({ name }) => name));
 
   /**
-   * 保留服饰已存分类作为筛选键，空值和明确标作待整理的值共用未分类选项。
+   * 旧记录的首尾空白不应产生重复筛选项，空值和待整理共用备份的未分类选项。
    * @param {string} [category] 服饰存档中的分类。
-   * @returns {string} 原分类名，未分类时为空字符串。
+   * @returns {string} 去掉首尾空白的分类名，未分类时为空字符串。
    */
   const clothingCategoryFilterKey = category => {
     const name = category?.trim();
-    return name && name !== '待整理' ? category : '';
+    return name && name !== '待整理' ? name : '';
   };
 
   /**
    * 判断是否应从库存补充分类选项，让数据包里的分类名独立于内置分类。
    * @param {string} [category] 服饰存档中的分类。
+   * @param {Set<string>} [configuredNames] 当前已经展示的分类名称。
    * @returns {boolean} 是否有一个可以独立筛选的额外分类。
    */
-  const isAdditionalClothingCategory = category => Boolean(clothingCategoryFilterKey(category)) && !BUILTIN_CATEGORY_NAMES.has(category);
+  const isAdditionalClothingCategory = (category, configuredNames = BUILTIN_CATEGORY_NAMES) => {
+    const key = clothingCategoryFilterKey(category);
+    return Boolean(key) && key !== 'ALL' && key !== UNSPECIFIED_CATEGORY.name && !configuredNames.has(key);
+  };
 
   // 单品部位与搭配台的八个默认槽位各自有固定键和用途。
   const PART_CATEGORIES = [
@@ -313,8 +386,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   PREVIOUS_WEAR_SLOTS.set('outfit', 'dress');
   const RESERVED_WEAR_SLOTS = new Set(['pending']);
 
-  /** @param {string} slot 已保存的部位键。 @returns {string} 界面部位名称。 */
-  const wearSlotLabel = slot => PART_LABELS.get(slot) ?? (slot === 'pending' ? '待整理' : slot);
+  /** @param {string} slot 已保存的部位键。 @param {string} [wardrobeId] 部位所属衣柜。 @returns {string} 界面部位名称。 */
+  const wearSlotLabel = (slot, wardrobeId) => (wardrobeId ? getWardrobePartLabels(wardrobeId).get(slot) : undefined)
+    ?? PART_LABELS.get(slot) ?? (slot === 'pending' ? '待整理' : slot);
   // 「无」沿用存档中的 null，在按钮属性中用空字符串表示。「全部」按钮省略该属性。
   const NO_RATING_LABEL = '无';
   // 表单默认值独立于选项顺序，便于将「无」放在第一位。
@@ -343,8 +417,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const BATCH_VISION_FIELDS = new Map([
     ['category', '服饰分类'], ['wearSlot', '部位分类'], ['rating', '尺度分级'], ['tags', '标签'],
   ]);
-  // 启停独立保存，开关时只写一个值，衣柜快照异常时也能恢复关闭状态。
+  // 启停与悬浮球位置独立保存在浏览器本地存储，不污染酒馆扩展设置。
   const ENABLED_KEY = 'zhenxin.wardrobe.enabled';
+  const FAB_POS_KEY = 'zhenxin.wardrobe.fabPos';
 
   const WARDROBE_PRESET_FORMAT = 'wardrobe-preset';
   const WARDROBE_PRESET_VERSION = 1;
@@ -448,10 +523,11 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       return { wardrobeScope, position, contentType, extraApiMode, historyDepth, selectionPrompt, jailbreakPrompts: prompts };
     }
     if (key === 'privacy') {
-      const { fabVisible, fabSize, blurR18, showTags } = value;
-      if (typeof fabVisible !== 'boolean' || typeof blurR18 !== 'boolean' || typeof showTags !== 'boolean'
+      const { fabVisible, fabSize, fabEdgeSnap = defaults.privacy.fabEdgeSnap, blurR18, showTags } = value;
+      if (typeof fabVisible !== 'boolean' || typeof fabEdgeSnap !== 'boolean'
+        || typeof blurR18 !== 'boolean' || typeof showTags !== 'boolean'
         || !Number.isInteger(fabSize) || fabSize < FAB_SIZE_MIN || fabSize > FAB_SIZE_MAX) return;
-      return { fabVisible, fabSize, blurR18, showTags };
+      return { fabVisible, fabSize, fabEdgeSnap, blurR18, showTags };
     }
     const texts = {};
     for (const field of Object.keys(defaults[key])) {
@@ -1094,7 +1170,7 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
         mossDescription: '请提取该服饰的核心视觉元素，生成适合 MOSS 生图模型的中文提示词。',
         novelDescription: 'Extract visual clothing attributes from the garment and output comma-separated English Danbooru/NovelAI tags.',
       },
-      privacy: { fabVisible: true, fabSize: 44, fabImage: '', blurR18: true, showTags: true },
+      privacy: { fabVisible: true, fabSize: 44, fabImage: '', fabEdgeSnap: true, blurR18: true, showTags: true },
       theme: { activeId: DARK_THEME.id, custom: [] },
       wardrobePresets: [],
       extraTopLevel: {},
@@ -1389,6 +1465,7 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
         fabSize: Number.isFinite(privacy.fabSize)
           ? Math.min(FAB_SIZE_MAX, Math.max(FAB_SIZE_MIN, Math.round(privacy.fabSize))) : defaults.privacy.fabSize,
         fabImage: readSettingValue(privacy.fabImage, defaults.privacy.fabImage),
+        fabEdgeSnap: readSettingValue(privacy.fabEdgeSnap, defaults.privacy.fabEdgeSnap),
         blurR18: readSettingValue(privacy.blurR18, defaults.privacy.blurR18),
         showTags: readSettingValue(privacy.showTags, defaults.privacy.showTags),
       },
@@ -2273,7 +2350,10 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const { extensionSettings, saveSettingsDebounced, getRequestHeaders } = P.SillyTavern.getContext();
   const savedState = extensionSettings[STORAGE_KEY] ?? {};
   let settings = normalizeSettings(savedState.settings);
-  let wearSlots = readWearSlots(savedState.wearSlots ?? []);
+  const wearSlots = readWearSlots(savedState.wearSlots ?? []);
+  const CATEGORY_COLOR = /^#[0-9a-f]{6}$/i;
+  const DEFAULT_WARDROBE_CATEGORIES = { clothing: CATEGORIES, parts: PART_CATEGORIES };
+  const partLabelIndexes = new WeakMap();
   let defaultWardrobeIsPlaceholder = !savedState.wardrobes?.length;
 
   /**
@@ -2332,7 +2412,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   }
 
   /**
-   * 从存档或备份读入单品分类，统一部位键。旧归属只用来补齐从未保存过的候选状态。
+   * 从存档或备份读入单品分类，统一部位键并用实际候选修正冲突的画廊归属。
    * @param {object} record 入口取得的单品，允许缺少字段。
    * @returns {object} 已转换的分类字段及可由入口报告的时间格式错误。
    */
@@ -2341,16 +2421,24 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     const owner = PREVIOUS_OWNERS.get(originalOwner) ?? originalOwner;
     const previouslyDerived = PREVIOUS_OWNERS.has(originalOwner) || originalOwner === 'both';
     const usedAt = Object.hasOwn(record, 'lastUsedAt') ? record.lastUsedAt : extra?.lastUsedAt;
+    // 旧导入器把候选放在 extra。显式开关优先，只有旧记录缺少开关时才从归属补齐。
+    const equippedUser = (record.equippedUser ?? extra?.equippedUser ?? record.poolUser
+      ?? (previouslyDerived && (owner === 'User' || owner === 'both'))) === true;
+    const equippedChar = (record.equippedChar ?? extra?.equippedChar ?? record.poolChar
+      ?? (previouslyDerived && (owner === 'Char' || owner === 'both'))) === true;
     return {
-      owner, rating: PREVIOUS_RATINGS.get(rating) ?? (rating || null),
-      wearSlot: PREVIOUS_WEAR_SLOTS.get(wearSlot) ?? wearSlot,
-      // 旧导入器把当时未识别的候选字段放在 extra，显式值优先于旧版派生值。
-      equippedUser: (record.equippedUser ?? extra?.equippedUser ?? record.poolUser
-        ?? (previouslyDerived && (owner === 'User' || owner === 'both'))) === true,
-      equippedChar: (record.equippedChar ?? extra?.equippedChar ?? record.poolChar
-        ?? (previouslyDerived && (owner === 'Char' || owner === 'both'))) === true,
+      ...itemCandidateFields(owner, equippedUser, equippedChar),
+      rating: PREVIOUS_RATINGS.get(rating) ?? (rating || null),
+      wearSlot: readWardrobePartKey(wearSlot),
       lastUsedAt: readLastUsedAt(usedAt),
     };
+  }
+
+  /** @param {unknown} slot 存档或备份中的部位键。 @returns {string} 去除首尾空白并转换旧版内置名称的部位键。 */
+  function readWardrobePartKey(slot) {
+    if (typeof slot !== 'string') return '';
+    const key = slot.trim();
+    return PREVIOUS_WEAR_SLOTS.get(key) ?? key;
   }
 
   /**
@@ -2364,6 +2452,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     const classification = readItemClassification({ ...item, poolUser, poolChar, extra: { equippedUser, equippedChar, lastUsedAt } });
     return {
       ...createItem(item.id, item.wardrobeId), ...item, ...classification,
+      category: typeof item.category === 'string' ? item.category : '',
       // 在存档入口清理绑定名单，运行时可直接按确定的字符串参与角色筛选。
       boundChars: Array.isArray(item.boundChars) ? item.boundChars.filter(name => typeof name === 'string' && name.trim()) : [],
       // 已存的坏时间只按未使用展示，其余单品数据仍可读。
@@ -2382,6 +2471,10 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     if (!Array.isArray(parts) || !parts.length || !parts.every(part => part
       && typeof part.label === 'string' && typeof part.text === 'string' && typeof part.slot === 'string'
       && (part.itemId === null || typeof part.itemId === 'string'))) delete extra.outfitSplitParts;
+    else extra.outfitSplitParts = parts.map(part => {
+      const slot = readWardrobePartKey(part.slot);
+      return slot === part.slot ? part : { ...part, slot };
+    });
     if (typeof parentId !== 'string' || !parentId) delete extra.outfitSplitParentId;
     return extra;
   }
@@ -2421,9 +2514,42 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     for (const value of slots) {
       if (typeof value !== 'string') continue;
       const name = value.trim();
-      if (name && !PART_LABELS.has(name) && !PREVIOUS_WEAR_SLOTS.has(name) && !RESERVED_WEAR_SLOTS.has(name)) names.add(name);
+      if (isCustomWearSlotName(name)) names.add(name);
     }
     return [...names];
+  }
+
+  /** @param {string} name 已去除首尾空白的名称。 @returns {boolean} 是否可作为自定义部位键写入旧版兼容列表。 */
+  function isCustomWearSlotName(name) {
+    return Boolean(name) && name !== OUTFIT_SPLIT_REMOVE_VALUE
+      && !PART_LABELS.has(name) && !PREVIOUS_WEAR_SLOTS.has(name) && !RESERVED_WEAR_SLOTS.has(name);
+  }
+
+  /**
+   * 从酒馆存档读取分类配置。缺少数组时使用旧版默认值，空数组表示已主动移除全部可编辑项。
+   * @param {unknown} source 酒馆保存的分类列表。
+   * @param {Set<string>} [partIds] 部位列表允许使用的固定键和自定义键。
+   * @returns {object[]|undefined} 唯一、可显示的分类记录，旧版存档返回 undefined。
+   */
+  function readCategoryEntries(source, partIds) {
+    if (!Array.isArray(source)) return;
+    const entries = [];
+    const names = new Set();
+    const ids = new Set();
+    for (const entry of source) {
+      const name = typeof entry?.name === 'string' ? entry.name.trim() : '';
+      if (!name || name === UNSPECIFIED_CATEGORY.name || name === '待整理' || (!partIds && name === 'ALL') || names.has(name)) continue;
+      const dot = typeof entry.dot === 'string' && CATEGORY_COLOR.test(entry.dot) ? entry.dot.toLowerCase() : DEFAULT_CATEGORY_DOT;
+      if (partIds) {
+        if (!partIds.has(entry.id) || ids.has(entry.id)) continue;
+        entries.push({ id: entry.id, name, dot });
+        ids.add(entry.id);
+      } else {
+        entries.push({ name, dot });
+      }
+      names.add(name);
+    }
+    return entries;
   }
 
   /**
@@ -2456,8 +2582,178 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
 
   const initialWardrobes = defaultWardrobeIsPlaceholder
     ? [{ id: DEFAULT_WARDROBE_ID, name: '默认主衣柜' }] : savedState.wardrobes;
-  const WARDROBES = new Map(initialWardrobes.map(record => [record.id, record]));
+  const WARDROBES = new Map();
   const WARDROBE_GROUPS = new Map((savedState.wardrobeGroups ?? []).map(record => [record.id, record]));
+
+  /** @param {unknown} source 存档或备份中的单柜分类配置。 @returns {object|undefined} 校验后的分类，缺少配置时由调用方迁移。 */
+  function readWardrobeCategories(source) {
+    if (!source || typeof source !== 'object' || (!Array.isArray(source.clothing) && !Array.isArray(source.parts))) return;
+    const partIds = new Set(PART_LABELS.keys());
+    for (const entry of Array.isArray(source.parts) ? source.parts : []) {
+      const id = entry?.id;
+      if (typeof id === 'string' && id === id.trim() && isCustomWearSlotName(id)) partIds.add(id);
+    }
+    return {
+      clothing: readCategoryEntries(source.clothing) ?? CATEGORIES,
+      parts: readCategoryEntries(source.parts, partIds) ?? PART_CATEGORIES,
+    };
+  }
+
+  /** @param {string} [wardrobeId] 实际衣柜 ID。 @returns {object} 单柜的分类配置，未指定时使用默认衣柜。 */
+  function getWardrobeCategories(wardrobeId = getDefaultWardrobeId()) {
+    return WARDROBES.get(wardrobeId)?.categories ?? DEFAULT_WARDROBE_CATEGORIES;
+  }
+
+  /** @param {string} wardrobeId 实际衣柜 ID。 @returns {Map<string,string>} 按部位键查找名称，按配置版本复用索引。 */
+  function getWardrobePartLabels(wardrobeId) {
+    const { parts } = getWardrobeCategories(wardrobeId);
+    let labels = partLabelIndexes.get(parts);
+    if (!labels) {
+      labels = new Map(parts.map(({ id, name }) => [id, name]));
+      partLabelIndexes.set(parts, labels);
+    }
+    return labels;
+  }
+
+  /** @param {Iterable<string>} wardrobeIds 当前范围的实际衣柜。 @param {'clothing'|'parts'} field 分类类型。 @returns {object[]} 按显示名称合并的分类；不同颜色用中性色显示。 */
+  function mergeCategoryChoices(wardrobeIds, field) {
+    const choices = new Map();
+    for (const id of wardrobeIds) {
+      for (const { name, dot } of getWardrobeCategories(id)[field]) {
+        const existing = choices.get(name);
+        if (!existing) choices.set(name, { name, dot });
+        else if (existing.dot !== dot) existing.dot = DEFAULT_CATEGORY_DOT;
+      }
+    }
+    return [...choices.values()];
+  }
+
+  /** @param {Iterable<string>} wardrobeIds 目标衣柜。 @returns {object[]} 每个目标衣柜都具备的服饰分类。 */
+  function commonClothingCategories(wardrobeIds) {
+    let shared;
+    for (const id of wardrobeIds) {
+      const { clothing } = getWardrobeCategories(id);
+      if (!shared) shared = clothing;
+      else {
+        const names = new Set(clothing.map(({ name }) => name));
+        shared = shared.filter(({ name }) => names.has(name));
+      }
+    }
+    return shared ?? [];
+  }
+
+  /** @returns {{clothing:Set<string>,parts:Set<string>}} 可分别收集服饰分类和部位键的集合。 */
+  function createCategoryReferences() {
+    return { clothing: new Set(), parts: new Set() };
+  }
+
+  /** @param {object} refs 分类引用集合。 @param {object} item 单品或套装。 @returns {void} 收集该物品实际用到的分类。 */
+  function addItemCategoryReferences(refs, item) {
+    const name = item.category?.trim();
+    if (name && name !== '待整理' && name !== 'ALL' && name !== UNSPECIFIED_CATEGORY.name) refs.clothing.add(name);
+    const parts = item.extra?.outfitSplitParts ?? [];
+    for (const id of [item.wearSlot, ...parts.map(({ slot }) => slot)]) {
+      if (PART_LABELS.has(id) || (typeof id === 'string' && isCustomWearSlotName(id))) refs.parts.add(id);
+    }
+  }
+
+  /** @param {Iterable<object>} items 服饰库存。 @returns {Map<string,object>} 各柜使用的分类键，单次遍历完成索引。 */
+  function collectWardrobeCategoryReferences(items) {
+    const byWardrobe = new Map();
+    for (const item of items) {
+      if (!byWardrobe.has(item.wardrobeId)) byWardrobe.set(item.wardrobeId, createCategoryReferences());
+      addItemCategoryReferences(byWardrobe.get(item.wardrobeId), item);
+    }
+    return byWardrobe;
+  }
+
+  /**
+   * 补入本次需要的来源分类，已有同键项优先保留目标名称和颜色。
+   * @param {object} base 目标衣柜配置。
+   * @param {object} source 来源衣柜配置。
+   * @param {object} [refs] 需要补齐的引用；缺少时导入来源的全部配置。
+   * @returns {object} 有新增项时返回新的配置。
+   */
+  function mergeWardrobeCategories(base, source, refs) {
+    const result = {};
+    for (const field of ['clothing', 'parts']) {
+      const part = field === 'parts';
+      /** @param {object} entry 分类配置。 @returns {string} 服饰使用名称，部位使用存档 ID。 */
+      const keyOf = entry => part ? entry.id : entry.name;
+      const entries = base[field];
+      const usedKeys = new Set(entries.map(keyOf));
+      const names = new Set(entries.map(({ name }) => name));
+      const incoming = new Map(source[field].map(entry => [keyOf(entry), entry]));
+      const additions = [];
+      let keys = incoming.keys();
+      if (refs) {
+        // 先保留来源已经登记的顺序，再添加只在库存读到的键。
+        const ordered = new Set();
+        for (const key of keys) if (refs[field].has(key)) ordered.add(key);
+        for (const key of refs[field]) ordered.add(key);
+        keys = ordered.values();
+      }
+      for (const key of keys) {
+        if (usedKeys.has(key)) continue;
+        const entry = incoming.get(key) ?? (part
+          ? { id: key, name: PART_LABELS.get(key) ?? key, dot: DEFAULT_CATEGORY_DOT }
+          : { name: key, dot: DEFAULT_CATEGORY_DOT });
+        let { name } = entry;
+        for (let suffix = 2; names.has(name); suffix++) name = `${entry.name} (${suffix})`;
+        names.add(name);
+        additions.push(name === entry.name ? entry : { ...entry, name });
+      }
+      result[field] = additions.length ? [...entries, ...additions] : entries;
+    }
+    return result.clothing === base.clothing && result.parts === base.parts ? base : result;
+  }
+
+  /** @param {object[]} records 候选衣柜记录。 @param {Iterable<object>} items 已读取的服饰。 @param {object} legacy 旧全局配置。 @returns {object[]} 每柜独立的分类配置。 */
+  function migrateWardrobeCategories(records, items, legacy) {
+    const byWardrobe = collectWardrobeCategoryReferences(items);
+    const used = createCategoryReferences();
+    const defaultId = records.some(({ id }) => id === DEFAULT_WARDROBE_ID) ? DEFAULT_WARDROBE_ID : records[0]?.id;
+    for (const refs of byWardrobe.values()) {
+      for (const key of refs.clothing) used.clothing.add(key);
+      for (const key of refs.parts) used.parts.add(key);
+    }
+    const clothingByName = new Map(legacy.clothing.map(entry => [entry.name, entry]));
+    const partsById = new Map(legacy.parts.map(entry => [entry.id, entry]));
+    return records.map(record => {
+      const refs = byWardrobe.get(record.id) ?? createCategoryReferences();
+      if (record.categories) {
+        const categories = mergeWardrobeCategories(record.categories, DEFAULT_WARDROBE_CATEGORIES, refs);
+        return categories === record.categories ? record : { ...record, categories };
+      }
+      if (record.id === defaultId) {
+        for (const { name } of legacy.clothing) if (!used.clothing.has(name)) refs.clothing.add(name);
+        for (const { id } of legacy.parts) if (!used.parts.has(id)) refs.parts.add(id);
+      }
+      const defaults = {
+        clothing: CATEGORIES.map(entry => refs.clothing.has(entry.name) ? clothingByName.get(entry.name) ?? entry : entry),
+        parts: PART_CATEGORIES.map(entry => refs.parts.has(entry.id) ? partsById.get(entry.id) ?? entry : entry),
+      };
+      const configured = mergeWardrobeCategories({ clothing: [], parts: [] }, defaults);
+      return { ...record, categories: mergeWardrobeCategories(configured, legacy, refs) };
+    });
+  }
+
+  /** @param {string[]} slots 旧全局扩展部位键。 @param {unknown} [clothing] 旧服饰类别。 @param {unknown} [parts] 旧部位类别。 @returns {object} 可按引用分配的旧分类。 */
+  function readLegacyWardrobeCategories(slots, clothing, parts) {
+    const entries = readCategoryEntries(parts, new Set([...PART_LABELS.keys(), ...slots])) ?? PART_CATEGORIES;
+    const known = new Set(entries.map(({ id }) => id));
+    return { clothing: readCategoryEntries(clothing) ?? CATEGORIES, parts: [...entries,
+      ...slots.filter(id => !known.has(id)).map(id => ({ id, name: id, dot: DEFAULT_CATEGORY_DOT }))] };
+  }
+
+  // 启动恢复后只读取一次库存；升级先分配配置，不改写存档中的单品键。
+  const initialItems = (savedState.items ?? []).map(readStoredItem);
+  for (const record of migrateWardrobeCategories(initialWardrobes.map(record => ({ ...record,
+    categories: readWardrobeCategories(record.categories),
+  })), initialItems,
+  readLegacyWardrobeCategories(wearSlots, savedState.clothingCategories, savedState.partCategories))) {
+    WARDROBES.set(record.id, record);
+  }
 
   /** 返回实际可用的衣柜 ID，删除衣柜时排除即将移除的 ID。 */
   function getDefaultWardrobeId(excludedId) {
@@ -2467,13 +2763,13 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   }
 
   const INSPECTOR_TABS = [
-    ['inspPaneBasic', '1. 基础属性'],
-    ['inspPaneAI', '2. AI 视觉工坊'],
-    ['inspPaneWorld', '3. 世界书绑定'],
+    ['inspPaneBasic', '基础属性'],
+    ['inspPaneAI', 'AI 视觉工坊'],
+    ['inspPaneWorld', '世界书绑定'],
   ];
   const MATRIX_TABS = [
-    ['matrixPaneBasic', '1. 基础属性'],
-    ['matrixPaneAI', '2. AI 视觉工坊'],
+    ['matrixPaneBasic', '基础属性'],
+    ['matrixPaneAI', 'AI 视觉工坊'],
   ];
   const SETTINGS_TABS = [
     ['paneApiPresets', 'API预设', 'sliders'],
@@ -2508,39 +2804,53 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     { id: 'parts', label: '部位分类' },
   ];
 
-  // 启动恢复完成后再读取库存。视图展示和筛选只读这份库存索引。
+  // 视图展示和筛选只读已提交的库存索引。
   const initialWardrobeScope = getDefaultWardrobeId();
-  const initialItems = (savedState.items ?? []).map(readStoredItem);
   // 套装库使用整个衣柜范围，批量勾选只可访问画廊当前结果。
   const scopedItems = new Map();
   const visibleItems = new Map();
   let wardrobeScope = initialWardrobeScope;
 
   /**
-   * 展开当前衣柜或组合，供画廊和主聊天在同一已选范围读取库存。
+   * 判断范围是否包含多个衣柜（所有衣柜或组合衣柜），添加或保存时据此决定是否要求指定具体衣柜。
+   * @param {string} [scope] 要判断的范围 ID，默认为当前已选范围。
+   * @returns {boolean} 是否为多衣柜范围。
+   */
+  const isMultiWardrobeScope = (scope = wardrobeScope) => scope === ALL_WARDROBES_SCOPE || WARDROBE_GROUPS.has(scope);
+
+  /**
+   * 返回当前或指定范围包含的真实衣柜 ID 列表，供画廊、添加选择与主聊天发送共用。
+   * @param {string} [scope] 要展开的范围 ID，默认为当前已选范围。
+   * @returns {string[]} 该范围对应的成员衣柜 ID。
+   */
+  const scopeWardrobeIds = (scope = wardrobeScope) => scope === ALL_WARDROBES_SCOPE
+    ? [...WARDROBES.keys()] : (WARDROBE_GROUPS.get(scope)?.wardrobeIds ?? [scope]);
+
+  /**
+   * 展开当前衣柜、组合或所有衣柜，供画廊和主聊天在同一已选范围读取库存。
    * @returns {Set<string>} 当前范围的成员衣柜 ID。
    */
-  const currentWardrobeIds = () => new Set(WARDROBE_GROUPS.get(wardrobeScope)?.wardrobeIds ?? [wardrobeScope]);
+  const currentWardrobeIds = () => new Set(scopeWardrobeIds());
 
   const SLOTS_BY_ID = new Map(DEFAULT_SLOTS.map(([id, name]) => [id, { id, name, itemId: null }]));
   const RATING_DOTS = new Map(RATINGS.map(rating => [rating.key, rating.dot]));
-  // 两个画廊快捷按钮独立控制玩家与角色候选池。
+  // 两个画廊快捷按钮独立控制角色与玩家候选池。
   const USER_AFFILIATION = '归属user';
   const CHAR_AFFILIATION = '归属char';
   const GALLERY_SHORTCUTS = [
     ['all', '全部服饰', 'galleryAllCount', 'layers'],
-    ['user', USER_AFFILIATION, 'galleryEquippedUserCount', 'send', 'sky'],
     ['char', CHAR_AFFILIATION, 'galleryEquippedCharCount', 'send', 'emerald'],
+    ['user', USER_AFFILIATION, 'galleryEquippedUserCount', 'send', 'sky'],
     ['recent', '最近使用', 'galleryRecentCount', 'clock'],
     ['unsorted', '待整理', 'galleryUnsortedCount', 'inbox'],
     ['favorite', '常用收藏', 'galleryFavoriteCount', 'star'],
   ];
   const OWNER_SHORTCUTS = [
-    { owner: 'user', field: EQUIPPED_FIELDS.user, label: '归属 USER' },
     { owner: 'char', field: EQUIPPED_FIELDS.char, label: '归属 Char' },
+    { owner: 'user', field: EQUIPPED_FIELDS.user, label: '归属 USER' },
   ];
   const CANDIDATE_LABELS = new Map([['user', 'USER 候选'], ['char', 'Char 候选'], ['both', '通用 候选']]);
-  const GALLERY_SORT_KEYS = new Set(['default', 'equipped', 'recent', 'title']);
+  const GALLERY_SORT_KEYS = new Set(['default', 'imported', 'equipped', 'recent', 'title']);
   const SEARCH_WHITESPACE = /\s+/u;
   const TAG_COLLATOR = new Intl.Collator('zh-u-co-pinyin');
 
@@ -2598,27 +2908,29 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   };
 
   /**
-   * 取所有已启用条件的交集，并保持库存顺序。
+   * 合并各选中分级与标签的服饰，再与其他已启用条件取交集，并保持库存顺序。
    * @param {Iterable<object>} items 库存或预先选出的范围、归属子集。
-   * @param {object} criteria 可选 wardrobeIds、owner、quick、category、wearSlot、rating、tags 和已解析 terms。rating 为 null 时只查未分级。
+   * @param {object} criteria 可选筛选条件。category、wearSlot 为 null 时只查未指定，rating 为 null 或 ratings 含 null 时匹配未分级。
    * @returns {object[]} 符合条件的单品。
    */
   const filterItems = (items, criteria) => {
-    const { wardrobeIds, owner, quick, category, wearSlot, rating, tags = [], terms = [] } = criteria;
+    const { wardrobeIds, owner, quick, category, wearSlot, partKey, rating, ratings = [], tags = [], terms = [] } = criteria;
     const quickFilter = QUICK_FILTERS[quick];
+    // 每次筛选只为选中的分级和标签建立一次索引，扫描每件服饰时命中一个即可。
+    const selectedRatings = new Set(ratings);
+    if (rating !== undefined) selectedRatings.add(rating);
+    const selectedTags = new Set(tags);
     const results = [];
     for (const item of items) {
       if (wardrobeIds && !wardrobeIds.has(item.wardrobeId)) continue;
       if (owner && !matchesGalleryOwner(item.owner, owner)) continue;
       if (quickFilter && !quickFilter(item)) continue;
-      if (category && item.category !== category) continue;
-      if (wearSlot && (RESERVED_WEAR_SLOTS.has(item.wearSlot) || item.wearSlot !== wearSlot)) continue;
-      if (rating !== undefined && item.rating !== rating) continue;
-      if (tags.length) {
-        // 为这件服饰建立一次索引，避免多选时为每个标签重复扫描。
-        const itemTags = new Set(item.tags);
-        if (!tags.every(tag => itemTags.has(tag))) continue;
-      }
+      if (category === null && item.category?.trim()) continue;
+      if (wearSlot === null && item.wearSlot) continue;
+      if (category && item.category?.trim() !== category) continue;
+      if (wearSlot && (RESERVED_WEAR_SLOTS.has(item.wearSlot) || (partKey ? partKey(item) : item.wearSlot) !== wearSlot)) continue;
+      if (selectedRatings.size && !selectedRatings.has(item.rating)) continue;
+      if (selectedTags.size && !item.tags.some(tag => selectedTags.has(tag))) continue;
       if (terms.length && !matchesSearch(item, terms)) continue;
       results.push(item);
     }
@@ -2629,14 +2941,15 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const compareKeys = (a, b) => a < b ? -1 : a > b ? 1 : 0;
 
   /**
-   * 对显式排序将空字段放在最后，保留默认输入顺序。
+   * 对显式排序将空字段放在最后，保留默认输入顺序。导入时间直接采用库存存入顺序的倒序。
    * @param {Iterable<object>} items 已筛选的服饰。
-   * @param {'default'|'equipped'|'recent'|'title'} sortKey 排序方式。
+   * @param {'default'|'imported'|'equipped'|'recent'|'title'} sortKey 排序方式。
    * @returns {object[]} 排序后的副本。
    */
   const sortItems = (items, sortKey) => {
     const results = [...items];
     if (sortKey === 'default') return results;
+    if (sortKey === 'imported') return results.reverse();
     return results.sort((a, b) => {
       let order;
       if (sortKey === 'equipped') order = Number(isEquipped(b)) - Number(isEquipped(a));
@@ -2656,7 +2969,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
    * @param {{owner: 'User'|'Char', wardrobeIds?: Set<string>}} scope 当前归属页及可选衣柜范围。
    * @returns {object} 顶部计数、侧栏计数和用于派生标签及结果的当前页库存。
    */
-  const computeCounts = (items, { owner, wardrobeIds }) => {
+  const computeCounts = (items, { owner, wardrobeIds, partKey }) => {
     const top = { total: 0, User: 0, Char: 0, user: 0, char: 0 };
     const quick = { all: 0, user: 0, char: 0, recent: 0, unsorted: 0, favorite: 0 };
     const categories = new Map();
@@ -2672,15 +2985,21 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       if (!matchesGalleryOwner(item.owner, owner)) continue;
       ownerItems.push(item);
       for (const [key, matches] of QUICK_FILTER_ENTRIES) if (matches(item)) quick[key]++;
-      categories.set(item.category, (categories.get(item.category) ?? 0) + 1);
-      if (item.wearSlot && !RESERVED_WEAR_SLOTS.has(item.wearSlot)) {
-        parts.set(item.wearSlot, (parts.get(item.wearSlot) ?? 0) + 1);
+      const category = item.category?.trim() || '';
+      categories.set(category, (categories.get(category) ?? 0) + 1);
+      const slot = item.wearSlot ?? '';
+      if (!RESERVED_WEAR_SLOTS.has(slot)) {
+        const key = slot && partKey ? partKey(item) : slot;
+        parts.set(key, (parts.get(key) ?? 0) + 1);
       }
     }
     quick.all = ownerItems.length;
     return { top, quick, categories, parts, ownerItems };
   };
   const QUICK_FILTER_ENTRIES = Object.entries(QUICK_FILTERS);
+
+  /** @param {object} item 单品。 @returns {string} 组合范围内按归属衣柜解析的部位显示键。 */
+  const wardrobePartNameKey = item => item.wearSlot && wearSlotLabel(item.wearSlot, item.wardrobeId);
 
   /**
    * 统计每个标签出现在哪些单品中，单品内重复标签只算一次。
@@ -3201,13 +3520,16 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const BACKUP_FORMAT = 'wardrobe-items';
   const BACKUP_VERSION = 2;
   const BACKUP_ZIP_ENTRY = 'wardrobe-items.json';
-  const BACKUP_KEYS = new Set(['format', 'version', 'wardrobes', 'items', 'wearSlots', 'wardrobeGroups']);
+  const BACKUP_KEYS = new Set(['format', 'version', 'wardrobes', 'items', 'wearSlots', 'wardrobeGroups', 'clothingCategories', 'partCategories']);
   const ITEM_KEYS = new Set(Object.keys(createItem('', '')));
   const PREVIOUS_POOL_FIELDS = ['poolUser', 'poolChar'];
   const VALID_RATINGS = new Set(RATINGS.map(({ key }) => key));
   const VALID_WEAR_SLOTS = new Set([...PART_LABELS.keys(), ...RESERVED_WEAR_SLOTS]);
   const OUTFIT_MANAGER_ACCESSORY_SLOTS = new Map([['鞋子', 'shoes'], ['发型', 'head']]);
   const OUTFIT_MANAGER_IMAGE_PREFIX = '/api/plugins/outfit-manager/images/';
+  const OUTFIT_MANAGER_SHARED_KEY = '__shared__';
+  const OUTFIT_MANAGER_SHARED_NAME = '通用衣柜';
+  const OUTFIT_MANAGER_CHARACTERS_TYPE = 'chars_all';
   const ADDON_CATEGORIES = new Map([
     ['tops', ['上装', 'top']], ['bottoms', ['下装', 'bottom']], ['dresses', ['连衣裙', 'dress']],
     ['coats', ['外套', 'outer']], ['underwear', ['内衣', 'inner']], ['socks', ['袜子', 'socks']],
@@ -3332,7 +3654,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   /**
    * 转换外部服饰的公共字段。暂用来源标识查重和识别文件内的重复记录，新增时再分配库存 ID。
    * @param {unknown} source 外部文件中的一条服饰。
-   * @param {string} wardrobeId 按来源格式和文件名生成的目标衣柜 ID。
+   * @param {string} wardrobeId 由来源分区或文件名决定的衣柜 ID。
    * @param {string} kind 来源记录类型。
    * @returns {object} 可交给原生备份校验的公共字段。
    */
@@ -3346,14 +3668,118 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   };
 
   /**
+   * 校验 Outfit Manager 一个分区的穿搭、单品和启用列表，再交给逐条转换。
+   * @param {unknown} outfits 穿搭列表。
+   * @param {unknown} accessories 单品列表。
+   * @param {unknown} activeIds 已启用穿搭的原始 ID 列表。
+   * @returns {boolean} 三个列表是否符合导出结构。
+   */
+  const validOutfitManagerLists = (outfits, accessories, activeIds) => Array.isArray(outfits)
+    && Array.isArray(accessories) && Array.isArray(activeIds) && activeIds.every(id => typeof id === 'string');
+
+  /**
+   * 统一转换 Outfit Manager 的穿搭与单品，将来源分类词转为特征标签，保留原有部位和启用状态映射。
+   * @param {unknown} record 当前来源服饰。
+   * @param {object} partition 已校验的来源分区，包含衣柜 ID、归属和启用 ID 索引。
+   * @param {'outfit'|'accessory'} kind 来源记录类型。
+   * @param {object} assets 备份顶层按文件名索引的内嵌原图。
+   * @returns {object} 可交给原生备份校验的单品。
+   */
+  const readOutfitManagerRecord = (record, { wardrobeId, owner, activeOutfits }, kind, assets) => {
+    const item = readExternalBackupItem(record, wardrobeId, kind);
+    const { category = '', subCategory = '', sceneTag = '', imageData = '',
+      createdAt = null, kits = [], activeKitId = null } = record;
+    if (typeof category !== 'string' || typeof subCategory !== 'string' || typeof sceneTag !== 'string') {
+      throw Error('来源分类、子分类和场景标签必须是文本。');
+    }
+    let frontImg = imageData;
+    if (typeof imageData === 'string' && imageData.startsWith(OUTFIT_MANAGER_IMAGE_PREFIX)) {
+      // 服务端导出只在记录中留路径，所有分区共用备份顶层的原图索引。
+      const fileName = imageData.slice(OUTFIT_MANAGER_IMAGE_PREFIX.length);
+      if (!fileName || !Object.hasOwn(assets, fileName)) {
+        throw Error(`「${item.title}」缺少内嵌图片资源：${fileName || imageData}。`);
+      }
+      frontImg = assets[fileName];
+      if (typeof frontImg !== 'string' || !frontImg) throw Error(`内嵌图片资源无效：${fileName}。`);
+    }
+    const isOutfit = kind === 'outfit';
+    const wearSlot = isOutfit ? 'dress' : OUTFIT_MANAGER_ACCESSORY_SLOTS.get(category) ?? 'accessory';
+    // 来源分类词合并到特征标签，服饰分类沿用本地单品的空值。
+    const tags = [...new Set([category, subCategory, sceneTag].map(tag => tag.trim()).filter(Boolean))];
+    // 显式关闭候选，避免「双人通用」触发旧备份的候选推导。
+    return { ...item, owner, wearSlot, tags, frontImg, equippedUser: false, equippedChar: false,
+      extra: { outfitManager: { kind, createdAt, kits, activeKitId, active: isOutfit && activeOutfits.has(record.id) } } };
+  };
+
+  /**
+   * 将全角色备份展开为多个衣柜，逐条转换前保留各分区的身份和启用状态。
+   * @param {object} source 已识别类型的全角色备份。
+   * @param {object} report 导入报告，用于记录无法读取的分区。
+   * @returns {object} 原生备份外层结构、外部格式标记与逐条转换函数。
+   */
+  const readOutfitManagerCharacters = ({ chars, charNames, _assets }, report) => {
+    if (!isBackupObject(chars)) throw Error('Outfit Manager 全角色备份的角色分区格式错误。');
+    const keys = Object.keys(chars);
+    const orderedKeys = new Set();
+    if (Array.isArray(charNames)) {
+      for (const key of charNames) {
+        if (typeof key === 'string' && key !== OUTFIT_MANAGER_SHARED_KEY && Object.hasOwn(chars, key)) orderedKeys.add(key);
+      }
+    }
+    for (const key of keys) orderedKeys.add(key);
+    // 通用名称可能也是角色名，预留独立显示名，避免同名匹配把两个分区合并。
+    let sharedName = OUTFIT_MANAGER_SHARED_NAME;
+    if (orderedKeys.has(sharedName)) {
+      sharedName = `${OUTFIT_MANAGER_SHARED_NAME}（Outfit Manager）`;
+      for (let suffix = 2; orderedKeys.has(sharedName); suffix++) {
+        sharedName = `${OUTFIT_MANAGER_SHARED_NAME}（Outfit Manager ${suffix}）`;
+      }
+    }
+
+    const assets = isBackupObject(_assets) ? _assets : {};
+    const data = { format: BACKUP_FORMAT, version: BACKUP_VERSION, wardrobes: [], items: [] };
+    for (const key of orderedKeys) {
+      const shared = key === OUTFIT_MANAGER_SHARED_KEY;
+      const name = shared ? sharedName : key;
+      const sourcePartition = chars[key];
+      if (!name.trim() || !isBackupObject(sourcePartition)) {
+        report.issues.push(`Outfit Manager 衣柜「${name}」的角色分区格式错误。`);
+        continue;
+      }
+      const { outfits = [], accessories = [], activeIds = [] } = sourcePartition;
+      if (!validOutfitManagerLists(outfits, accessories, activeIds)) {
+        report.issues.push(`Outfit Manager 衣柜「${name}」的穿搭、单品或当前穿搭列表格式错误。`);
+        continue;
+      }
+      // 身份使用原始分区键，文件改名或通用衣柜显示名变化时仍可查重。
+      const wardrobeId = `external:outfit-manager:chars_all:${encodeURIComponent(key)}`;
+      const partition = { wardrobeId, owner: shared ? 'both' : 'Char', activeOutfits: new Set(activeIds) };
+      data.wardrobes.push({ id: wardrobeId, name });
+      for (const record of outfits) data.items.push({ record, partition, kind: 'outfit' });
+      for (const record of accessories) data.items.push({ record, partition, kind: 'accessory' });
+    }
+    if (keys.length && !data.wardrobes.length) throw Error(report.issues[0]);
+    /**
+     * 使用记录所属分区的上下文转换服饰，单品错误由共同解析入口统计。
+     * @param {object} entry 原始服饰及其分区信息。
+     * @returns {object} 可校验的原生备份单品。
+     */
+    const readRecord = ({ record, partition, kind }) => readOutfitManagerRecord(record, partition, kind, assets);
+    return { data, readRecord, externalFormat: OUTFIT_MANAGER_CHARACTERS_TYPE };
+  };
+
+  /**
    * 根据外部 JSON 的格式标记建立衣柜，并提供逐条转换函数，使坏记录沿用原生导入报告。
    * @param {unknown} source JSON 解码结果。
    * @param {string|undefined} fileName 直接导入的 JSON 文件名。
-   * @param {object} report 导入报告，用于记录无效的外部标签。
+   * @param {object} report 导入报告，用于记录无效的外部标签或分区。
    * @returns {object|undefined} 原生备份外层结构与记录转换函数。
    */
   const readExternalWardrobeBackup = (source, fileName, report) => {
     if (typeof fileName !== 'string' || !isBackupObject(source)) return;
+    if (source.format === undefined && source.type === OUTFIT_MANAGER_CHARACTERS_TYPE) {
+      return readOutfitManagerCharacters(source, report);
+    }
     const isOutfitManager = source.format === undefined && source.type === 'user';
     const isAddon = source.format === 'tw-wardrobe' && source.version === 1;
     if (!isOutfitManager && !isAddon) return;
@@ -3364,44 +3790,20 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
 
     if (isOutfitManager) {
       const { outfits, accessories, activeIds = [] } = source;
-      if (!Array.isArray(outfits) || !Array.isArray(accessories) || !Array.isArray(activeIds)
-        || !activeIds.every(id => typeof id === 'string')) {
+      if (!validOutfitManagerLists(outfits, accessories, activeIds)) {
         throw Error('Outfit Manager 文件的穿搭、单品或当前穿搭列表格式错误。');
       }
-      const activeOutfits = new Set(activeIds);
+      const partition = { wardrobeId, owner: 'User', activeOutfits: new Set(activeIds) };
       const assets = isBackupObject(source._assets) ? source._assets : {};
       data.items = outfits.concat(accessories);
       /**
-       * 保留穿搭与单品的分类和原图，将来源启用状态留在附加数据中。
+       * 按 User 导出中的原始列表区分穿搭与单品，保留既有来源标识。
        * @param {object} record 当前记录。
        * @param {number} index 原始穿搭和单品合并后的索引。
        * @returns {object} 可校验的原生备份单品。
        */
-      const readRecord = (record, index) => {
-        const isOutfit = index < outfits.length;
-        const kind = isOutfit ? 'outfit' : 'accessory';
-        const item = readExternalBackupItem(record, wardrobeId, kind);
-        const { category = '', subCategory = '', sceneTag = '', imageData = '',
-          createdAt = null, kits = [], activeKitId = null } = record;
-        if (typeof subCategory !== 'string' || typeof sceneTag !== 'string') {
-          throw Error('子分类和场景标签必须是文本。');
-        }
-        let frontImg = imageData;
-        if (typeof imageData === 'string' && imageData.startsWith(OUTFIT_MANAGER_IMAGE_PREFIX)) {
-          // 服务端导出只在记录中留路径，原图按路径后缀存进同一份 JSON。
-          const fileName = imageData.slice(OUTFIT_MANAGER_IMAGE_PREFIX.length);
-          if (!fileName || !Object.hasOwn(assets, fileName)) {
-            throw Error(`「${item.title}」缺少内嵌图片资源：${fileName || imageData}。`);
-          }
-          frontImg = assets[fileName];
-          if (typeof frontImg !== 'string' || !frontImg) throw Error(`内嵌图片资源无效：${fileName}。`);
-        }
-        const wearSlot = isOutfit ? 'dress' : OUTFIT_MANAGER_ACCESSORY_SLOTS.get(category) ?? 'accessory';
-        const tags = [...new Set([subCategory, sceneTag].filter(tag => tag.trim()))];
-        return { ...item, owner: 'User', category, wearSlot, tags, frontImg, extra: { outfitManager: {
-          kind, createdAt, kits, activeKitId, active: isOutfit && activeOutfits.has(record.id),
-        } } };
-      };
+      const readRecord = (record, index) => readOutfitManagerRecord(record, partition,
+        index < outfits.length ? 'outfit' : 'accessory', assets);
       return { data, readRecord };
     }
 
@@ -3453,7 +3855,13 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       || (Object.hasOwn(data, 'wardrobeGroups') && !Array.isArray(data.wardrobeGroups))) {
       throw Error('请选择有效的酒馆衣柜 v1 或 v2 JSON。');
     }
-    const wardrobes = readBackupRecords(data.wardrobes, '衣柜', report.issues);
+    const wardrobes = readBackupRecords(data.wardrobes, '衣柜', report.issues).map(
+      /** @param {object} record 已校验身份的备份衣柜。 @returns {object} 含可移植分类的衣柜。 */
+      ({ categories, ...record }) => {
+        const configured = readWardrobeCategories(categories);
+        return configured ? { ...record, categories: configured } : record;
+      },
+    );
     const groups = readBackupRecords(data.wardrobeGroups ?? [], '组合', report.issues).filter(group => {
       if (Array.isArray(group.wardrobeIds) && group.wardrobeIds.every(id => typeof id === 'string')) return true;
       report.issues.push(`组合「${group.name}」的成员列表格式错误。`);
@@ -3462,7 +3870,8 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     const items = [];
     const ids = new Set();
     const importedWearSlots = Object.hasOwn(data, 'wearSlots') ? readWearSlots(data.wearSlots) : undefined;
-    const knownWearSlots = new Set([...VALID_WEAR_SLOTS, ...wearSlots, ...(importedWearSlots ?? [])]);
+    const knownWearSlots = new Set([...VALID_WEAR_SLOTS, ...(importedWearSlots ?? [])]);
+    for (const { categories } of wardrobes) for (const { id } of categories?.parts ?? []) knownWearSlots.add(id);
     for (const [index, raw] of data.items.entries()) {
       try {
         const record = external ? external.readRecord(raw, index) : raw;
@@ -3476,21 +3885,34 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       }
     }
     const extraTopLevel = Object.fromEntries(Object.entries(data).filter(([key]) => !BACKUP_KEYS.has(key)));
-    return { wardrobes, groups, items, wearSlots: importedWearSlots, extraTopLevel, report, isExternal: Boolean(external) };
+    const legacyCategories = readLegacyWardrobeCategories(importedWearSlots ?? [], data.clothingCategories, data.partCategories);
+    return { wardrobes, groups, items, legacyCategories, extraTopLevel, report,
+      isExternal: Boolean(external), externalFormat: external?.externalFormat };
   };
 
   /**
-   * 按 ID 优先匹配目标衣柜，名称匹配时保留本地衣柜，供查重和最终导入共用。
+   * 解析本次导入的目标衣柜。分开导入时优先按 ID 匹配，合并时按文件名查找同名衣柜。
    * @param {object} backup 已解析的备份。
    * @param {object} current 当前衣柜、组合与服装索引。
+   * @param {string} [mergedWardrobeName] 已确认的合并目标名称，缺省时沿用备份衣柜。
    * @returns {object} 实际目标衣柜与来源 ID 映射。
    */
-  const previewWardrobeImport = (backup, current) => {
+  const previewWardrobeImport = (backup, current, mergedWardrobeName) => {
     const replacePlaceholder = current.placeholder && backup.wardrobes.length > 0;
     const wards = replacePlaceholder ? new Map() : new Map(current.wardrobes);
     const names = new Map(Array.from(wards.values(), record => [record.name, record.id]));
     const destinations = new Map();
     const issues = [];
+    if (mergedWardrobeName) {
+      let targetId = names.get(mergedWardrobeName);
+      if (!targetId) {
+        do { targetId = createId('wb-'); } while (current.wardrobes.has(targetId) || current.groups.has(targetId));
+        wards.set(targetId, { id: targetId, name: mergedWardrobeName });
+      }
+      // 只改目标映射，保留每件服饰的原始分区身份，便于重导时区分同款服饰。
+      for (const { id } of backup.wardrobes) destinations.set(id, targetId);
+      return { replacePlaceholder, wards, destinations, issues };
+    }
     for (const incoming of backup.wardrobes) {
       const { id, name } = incoming;
       const target = wards.get(id) ?? wards.get(names.get(name));
@@ -3517,12 +3939,75 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     : destinations.size === 1 ? destinations.values().next().value : undefined;
 
   /**
+   * 给实际导入目标分配分类。合并时保留目标配置，旧包按来源服饰补齐。
+   * @param {object} backup 已解析的备份。
+   * @param {object} current 导入前的库存与衣柜。
+   * @param {Map<string,object>} wards 暂存的目标衣柜记录。
+   * @param {Map<string,string>} destinations 来源到目标的映射。
+   * @param {Iterable<object>} accepted 本次接受的单品，含覆盖时可能改用的实际目标。
+   * @param {boolean} replacePlaceholder 是否置换空白占位衣柜。
+   * @returns {void} 只更新导入计划，不写入当前库存。
+   */
+  function stageImportCategories(backup, current, wards, destinations, accepted, replacePlaceholder) {
+    const fallbackId = backup.wardrobes.length === 1 ? backup.wardrobes[0].id : '';
+    const sourceItems = backup.items.map(({ item }) => item.wardrobeId ? item : { ...item, wardrobeId: fallbackId });
+    const sources = migrateWardrobeCategories(backup.wardrobes, sourceItems, backup.legacyCategories ?? DEFAULT_WARDROBE_CATEGORIES);
+    const explicit = new Set(backup.wardrobes.filter(({ categories }) => categories).map(({ id }) => id));
+    const sourceRefs = collectWardrobeCategoryReferences(sourceItems);
+    const configs = new Map(sources.map(({ id, categories }) => [id, categories]));
+    const initialized = new Set();
+    for (const { id, categories } of sources) {
+      const targetId = destinations.get(id);
+      const target = wards.get(targetId);
+      if (!target) continue;
+      const useTarget = initialized.has(targetId) || (!replacePlaceholder && current.wardrobes.has(targetId));
+      let refs;
+      if (useTarget && !explicit.has(id)) {
+        // 旧包自动补出的默认分类不应重新出现在已经删除它的目标柜中。
+        refs = sourceRefs.get(id) ?? createCategoryReferences();
+        for (const { name } of categories.clothing) if (!BUILTIN_CATEGORY_NAMES.has(name)) refs.clothing.add(name);
+        for (const { id: partId } of categories.parts) if (!PART_LABELS.has(partId)) refs.parts.add(partId);
+      }
+      const merged = useTarget ? mergeWardrobeCategories(target.categories ?? DEFAULT_WARDROBE_CATEGORIES, categories, refs) : categories;
+      if (target.categories !== merged) wards.set(targetId, { ...target, categories: merged });
+      initialized.add(targetId);
+    }
+    // 覆盖沿用本地卡原位置，即使源衣柜映射到了别处，也只向实际位置补足此卡用到的分类。
+    const redirected = new Map();
+    for (const { item, sourceId } of accepted) {
+      const targetId = item.wardrobeId;
+      if (destinations.get(sourceId) === targetId) continue;
+      if (!redirected.has(targetId)) redirected.set(targetId, new Map());
+      const sourcesForTarget = redirected.get(targetId);
+      if (!sourcesForTarget.has(sourceId)) sourcesForTarget.set(sourceId, createCategoryReferences());
+      addItemCategoryReferences(sourcesForTarget.get(sourceId), item);
+    }
+    for (const [targetId, sourcesForTarget] of redirected) {
+      const target = wards.get(targetId);
+      if (!target) continue;
+      let categories = target.categories ?? DEFAULT_WARDROBE_CATEGORIES;
+      for (const [sourceId, refs] of sourcesForTarget) {
+        categories = mergeWardrobeCategories(categories, configs.get(sourceId) ?? DEFAULT_WARDROBE_CATEGORIES, refs);
+      }
+      wards.set(targetId, { ...target, categories });
+    }
+  }
+
+  /**
    * 将名称和描述相同的目标衣柜服装聚在一起，只在这组候选内读取图片。
    * @param {object} item 待匹配服装。
    * @param {string} wardrobeId 实际存储或导入的衣柜 ID。
    * @returns {string} 文本匹配索引键。
    */
   const duplicateTextKey = (item, wardrobeId) => JSON.stringify([wardrobeId, item.title, item.desc ?? '']);
+
+  /**
+   * 给全角色备份的来源查重加上目标衣柜范围，避免改变上次导入到其他衣柜的记录。
+   * @param {string} wardrobeId 实际目标或本地衣柜 ID。
+   * @param {string} sourceId 备份中服饰的来源标识。
+   * @returns {string} 不会因字段中含分隔符而冲突的索引键。
+   */
+  const duplicateSourceKey = (wardrobeId, sourceId) => JSON.stringify([wardrobeId, sourceId]);
 
   /**
    * 以图片原始字节的 Base64 匹配正背面，存档里的路径和媒体类型可以不同。
@@ -3542,7 +4027,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   };
 
   /**
-   * 优先匹配同 ID 或同来源的服装，再在目标衣柜按名称、描述和正背面图片匹配。
+   * 优先按 ID 或来源查重。可选布局的全角色备份限定目标范围，并按内容一对一补查。
    * @param {object} backup 已解析的备份。
    * @param {object} current 当前库存索引。
    * @param {Map<string, string>} destinations 实际导入目标。
@@ -3552,26 +4037,35 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     const incomingKeys = new Map();
     const candidates = new Map();
     const localBySource = backup.isExternal ? new Map() : undefined;
+    const scoped = backup.externalFormat === OUTFIT_MANAGER_CHARACTERS_TYPE && backup.wardrobes.length > 1;
+    const incomingSourceKeys = scoped ? new Set() : undefined;
     for (const { item } of backup.items) {
       const wardrobeId = importWardrobeId(item, destinations);
       if (!wardrobeId || !item.title) continue;
       const key = duplicateTextKey(item, wardrobeId);
       incomingKeys.set(item.id, key);
       if (!candidates.has(key)) candidates.set(key, new Map());
+      if (scoped) incomingSourceKeys.add(duplicateSourceKey(wardrobeId, item.id));
     }
     const localImageKeys = new Map();
     for (const local of current.items.values()) {
-      if (localBySource) {
+      const sourceKey = local.extra?.externalImportKey;
+      const hasSource = typeof sourceKey === 'string' && sourceKey !== '';
+      if (localBySource && typeof sourceKey === 'string') {
         // 来源索引独立于名称和描述。同一来源有多个副本时优先匹配最早存入库存的记录。
-        const sourceKey = local.extra?.externalImportKey;
-        if (typeof sourceKey === 'string' && !localBySource.has(sourceKey)) localBySource.set(sourceKey, local);
+        const key = scoped ? duplicateSourceKey(local.wardrobeId, sourceKey) : sourceKey;
+        if ((!scoped || incomingSourceKeys.has(key)) && !localBySource.has(key)) localBySource.set(key, local);
       }
       const group = candidates.get(duplicateTextKey(local, local.wardrobeId));
       if (!group) continue;
       try {
         const key = await duplicateImageKey(local);
         localImageKeys.set(local.id, key);
-        if (!group.has(key)) group.set(key, local);
+        // 有来源或能精确按 ID 命中的记录留给对应服饰，避免被同款的其他分区抢占。
+        if (scoped && (hasSource || incomingSourceKeys.has(duplicateSourceKey(local.wardrobeId, local.id)))) continue;
+        const records = group.get(key);
+        if (!records) group.set(key, [local]);
+        else if (scoped) records.push(local);
       } catch (error) {
         // 图片缺失无法确认内容重复；已有相同 ID 的服装仍须由用户选择。
         console.warn('[甄心甄意·衣柜] 无法读取待比对图片', error);
@@ -3580,14 +4074,21 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     }
     const matches = new Map();
     for (const { item, images } of backup.items) {
-      if (!importWardrobeId(item, destinations)) continue;
-      const byId = current.items.get(item.id);
-      const bySource = localBySource?.get(item.id);
+      const wardrobeId = importWardrobeId(item, destinations);
+      if (!wardrobeId) continue;
+      const idMatch = current.items.get(item.id);
+      const matchedSource = idMatch?.extra?.externalImportKey;
+      const byId = !scoped || (idMatch?.wardrobeId === wardrobeId && (!matchedSource || matchedSource === item.id))
+        ? idMatch : undefined;
+      const bySource = localBySource?.get(scoped ? duplicateSourceKey(wardrobeId, item.id) : item.id);
       const identityMatch = byId ?? bySource;
       const textKey = incomingKeys.get(item.id);
       const group = candidates.get(textKey);
-      const imageKey = group?.size ? await duplicateImageKey(item, images) : undefined;
-      const byContent = group?.get(imageKey);
+      const compareImage = group?.size || (scoped && localImageKeys.has(identityMatch?.id));
+      const imageKey = compareImage ? await duplicateImageKey(item, images) : undefined;
+      const sameImages = group?.get(imageKey);
+      // 合并时不同来源可能真的同名同图，内容相同的本地记录每次只能匹配一次。
+      const byContent = identityMatch ? undefined : scoped ? sameImages?.pop() : sameImages?.[0];
       const local = identityMatch ?? byContent;
       if (local) {
         matches.set(item.id, {
@@ -3650,7 +4151,8 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const planWardrobeImport = (backup, current, preview, duplicates, choice = 'skip') => {
     const report = { ...backup.report, issues: [...backup.report.issues, ...preview.issues], unknownItems: new Set(),
       added: 0, updated: 0, skipped: backup.report.invalidItems, localOnly: 0, groups: 0 };
-    const { wards, destinations } = preview;
+    const { destinations, replacePlaceholder } = preview;
+    const wards = new Map(preview.wards);
     const groups = planImportedGroups(backup.groups, current.groups, wards, destinations, report);
     const items = new Map(current.items);
     const incomingIds = new Set();
@@ -3683,7 +4185,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       if (backup.isExternal) extra.externalImportKey ??= item.id;
       const next = { ...item, id, wardrobeId: replaced?.wardrobeId ?? wardrobeId, extra };
       items.set(id, next);
-      accepted.set(id, { item: next, images, outfit: getItemOutfit(item) });
+      accepted.set(id, { item: next, images, outfit: getItemOutfit(item), sourceId: item.wardrobeId || backup.wardrobes[0]?.id });
       for (const key of Object.keys(item.extra)) {
         if (key !== 'outfitSplitParts' && key !== 'outfitSplitParentId' && key !== 'externalImportKey') report.unknownItems.add(key);
       }
@@ -3708,10 +4210,9 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       if (Object.hasOwn(extraTopLevel, key)) continue;
       Object.defineProperty(extraTopLevel, key, { value, enumerable: true, configurable: true, writable: true });
     }
-    // 两份备份的自定义部位都可能被单品引用，追加新键并保持本地顺序。
-    const nextWearSlots = [...new Set([...current.wearSlots, ...(backup.wearSlots ?? [])])];
+    stageImportCategories(backup, current, wards, destinations, accepted.values(), replacePlaceholder);
     return { wards: wards.size ? wards : new Map(current.wardrobes), groups, items,
-      accepted: [...accepted.values()], extraTopLevel, nextWearSlots, report };
+      accepted: [...accepted.values()], extraTopLevel, report };
   };
 
   /** @param {object} item 待导出的库存服饰。 @returns {object} 已知字段优先、待填入图片的可移植记录。 */
@@ -3722,16 +4223,16 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   /**
    * 按衣柜和两种分类取交集。同组用集合匹配，供实时件数和实际导出共用。
    * @param {Iterable<object>} items 当前库存。
-   * @param {{wardrobeIds: Set<string>, categories: Set<string>, parts: Set<string>}} filters 已选条件。
+   * @param {{wardrobeIds: Set<string>, categories: Set<string>, parts: Set<string>, partKey?: Function}} filters 已选条件及可选的本柜部位名称查询。
    * @returns {object[]} 按库存顺序排列的匹配服饰。
    */
-  const selectWardrobeExportItems = (items, { wardrobeIds, categories, parts }) => {
+  const selectWardrobeExportItems = (items, { wardrobeIds, categories, parts, partKey }) => {
     const selected = [];
     for (const item of items) {
       if (!wardrobeIds.has(item.wardrobeId)) continue;
       // 与画廊共用分类键，导入包的具名分类可以按原名重新导出。
       if (categories.size && !categories.has(clothingCategoryFilterKey(item.category))) continue;
-      if (parts.size && !parts.has(item.wearSlot)) continue;
+      if (parts.size && !parts.has(partKey ? partKey(item) : item.wearSlot)) continue;
       selected.push(item);
     }
     return selected;
@@ -3749,10 +4250,16 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     const itemIds = partial ? new Set(items.map(({ id }) => id)) : undefined;
     /** @param {string} id 拆分关联。 @returns {string|null} 保留本次导出范围内的关联。 */
     const keepSplitId = id => itemIds.has(id) ? id : null;
+    const wardrobes = [...current.wardrobes.values()].filter(({ id }) => wardrobeIds.has(id));
+    // v2 旧版仍可从顶层列表识别自定义部位，新版以包内每柜的分类为准。
+    const slots = new Set();
+    for (const { categories } of wardrobes) {
+      for (const { id } of categories?.parts ?? []) if (!PART_LABELS.has(id)) slots.add(id);
+    }
     return {
       ...current.settings.extraTopLevel, format: BACKUP_FORMAT, version: BACKUP_VERSION,
-      wardrobes: [...current.wardrobes.values()].filter(({ id }) => wardrobeIds.has(id)),
-      wearSlots: current.wearSlots,
+      wardrobes,
+      wearSlots: [...slots],
       wardrobeGroups: [...current.groups.values()].filter(group => group.wardrobeIds.every(id => wardrobeIds.has(id))),
       items: items.map(item => {
         const extra = itemIds ? mapOutfitSplitLinks(item.extra, keepSplitId) : item.extra;
@@ -3835,6 +4342,8 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     checkSquare: '<polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>',
     book: '<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>',
     archive: '<polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/>',
+    chevron: '<path d="m6 9 6 6 6-6"/>',
+    swap: '<path d="m7 16-4-4 4-4M3 12h18M17 8l4 4-4 4"/>',
   };
 
   /** 按图标名、尺寸和描边宽度返回 SVG 标记。 */
@@ -3981,30 +4490,38 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const wearSlotFieldTpl = (id, label) => fieldTpl(label,
     `<select class="inp" id="${id}" name="wearSlot">${wearSlotOptionsTpl()}</select>`, '', id);
 
-  /** @returns {object[]} 内置和自定义部位，供画廊与单品控件按同一顺序展示。 */
-  const currentPartCategories = () => PART_CATEGORIES.concat(wearSlots.map(name => ({ id: name, name, dot: CATEGORIES[0].dot })));
-
-  /** @returns {string} 单品部位选项，使用部位键作为表单值。 */
-  const wearSlotOptionsTpl = () => '<option value="">未指定</option>' + currentPartCategories().map(({ id, name }) =>
+  /** @param {string} [wardrobeId] 单品所在或即将存入的衣柜。 @returns {string} 以部位键作为表单值的选项。 */
+  const wearSlotOptionsTpl = wardrobeId => '<option value="">未指定</option>' + getWardrobeCategories(wardrobeId).parts.map(({ id, name }) =>
     `<option value="${escapeHTML(id)}">${escapeHTML(name)}</option>`).join('');
 
   /**
    * 让单件和批量编辑可选择同一组服饰分类。
    * @param {string} [selected] 单件表单的初始分类；批量表单由占位项起始。
+   * @param {object[]} [entries] 来自目标衣柜或批量交集的分类。
    * @returns {string} 供原生选择框使用的分类选项。
    */
-  const clothingCategoryOptionsTpl = selected => '<option>待整理</option>'
-    + CATEGORIES.map(({ name }) => `<option${name === selected ? ' selected' : ''}>${name}</option>`).join('');
+  const clothingCategoryOptionsTpl = (selected, entries = getWardrobeCategories().clothing) => '<option value="">未指定</option>'
+    + `<option${selected === '待整理' ? ' selected' : ''}>待整理</option>`
+    + entries.map(({ name }) => `<option value="${escapeHTML(name)}"${name === selected ? ' selected' : ''}>${escapeHTML(name)}</option>`).join('');
+
+  /** @param {object[]} [entries] 所有选中衣柜共有的分类。 @returns {string} 带独立占位项的批量选择选项。 */
+  const batchCategoryOptionsTpl = entries => '<option disabled selected>服饰分类</option>' + clothingCategoryOptionsTpl(undefined, entries);
 
   /**
-   * 生成归属与分类表单，新单品默认归属角色，旧归属由详情临时回填。
+   * 生成归属与分类表单。详情编辑候选状态，其余入口沿用原有画廊归属选项。
    * @param {string} [ownerId] 归属控件 ID，用于关联字段标签。
    * @param {string} [catId] 分类控件 ID，用于关联字段标签。
+   * @param {boolean} [editCandidates] 是否提供无候选和双人通用供直接选择。
    * @returns {string} 归属与分类控件的 HTML 标记。
    */
-  const ownerCatSelectTpl = (ownerId = '', catId = '') => `
+  const ownerCatSelectTpl = (ownerId = '', catId = '', editCandidates = false) => `
     <div class="two-col">
-      ${fieldTpl('归属对象', `<select class="inp" ${ownerId ? `id="${ownerId}"` : ''}><option value="User">${ITEM_OWNER_LABELS.get('User')}</option><option value="Char" selected>${ITEM_OWNER_LABELS.get('Char')}</option></select>`, '', ownerId)}
+      ${fieldTpl('归属对象', `<select class="inp" ${ownerId ? `id="${ownerId}"` : ''}>
+        ${editCandidates ? '<option value="">无候选</option>' : ''}
+        <option value="Char"${editCandidates ? '' : ' selected'}>${ITEM_OWNER_LABELS.get('Char')}</option>
+        <option value="User">${ITEM_OWNER_LABELS.get('User')}</option>
+        ${editCandidates ? `<option value="both">${ITEM_OWNER_LABELS.get('both')}</option>` : ''}
+      </select>`, '', ownerId)}
       ${fieldTpl('所属分类', `<select class="inp" ${catId ? `id="${catId}"` : ''}>${clothingCategoryOptionsTpl('正装礼服')}</select>`, '', catId)}
     </div>`;
 
@@ -4075,7 +4592,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   const visionMetadataSwitchTpl = prefix => `
     <label class="ai-vision-row" for="${prefix}AIOverwriteMetadata">
       <span>${prefix === 'insp' ? '同时覆盖描写、标题、分类、部位、分级和标签'
-        : prefix === 'matrix' ? '同时覆盖套装名称、分类和分级' : '同时覆盖标题、分类、部位、分级和标签'}</span>
+        : prefix === 'matrix' ? '同时覆盖套装名称、分类和分级' : 'AI一键生成时同时覆盖标题、分类、部位、分级和标签'}</span>
       <input type="checkbox" class="sw" role="switch" id="${prefix}AIOverwriteMetadata" data-workshop-preview${prefix === 'insp' ? ' checked' : ''}>
     </label>`;
 
@@ -4227,7 +4744,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
         <div class="cmeta-tags">${cardTagsTpl(it.tags)}</div>
         <div class="cmeta-f">
           <span class="cmeta-classification"><span data-role="card-owner">${escapeHTML(ownerLabel(it.owner))}</span><span data-role="card-category">${it.category ? ` · ${escapeHTML(it.category)}` : ''}</span></span>
-          ${it.wearSlot ? `<span class="wear-slot-badge">${escapeHTML(wearSlotLabel(it.wearSlot))}</span>` : ''}
+          ${it.wearSlot ? `<span class="wear-slot-badge">${escapeHTML(wearSlotLabel(it.wearSlot, it.wardrobeId))}</span>` : ''}
         </div>
       </div>
     </div>`;
@@ -4240,14 +4757,18 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
    * @param {string[][]} options 按显示顺序排列的稳定键和文案。
    * @returns {string} 设置行标记。
    */
-  const sendChoiceRowTpl = (name, title, options) => cfgRowTpl(title, '', `
+  const sendChoiceRowTpl = (name, title, options, sub = '') => {
+    const ctrl = `
     <div class="cfg-ctrl send-options" role="radiogroup" aria-label="${title}">
       ${options.map(([key, label]) => `
         <label class="send-option">
           <input type="radio" name="${name}" value="${key}">
           <span>${label}</span>
         </label>`).join('')}
-    </div>`);
+    </div>`;
+    if (!sub) return cfgRowTpl(title, '', ctrl);
+    return `<div class="cfg-row cfg-row-has-note"><div><b>${title}</b></div>${ctrl}<small class="cfg-row-note">${sub}</small></div>`;
+  };
 
   // 三个角色模板使用同一组常量说明，切换页签时始终可见。
   const ROLE_TEMPLATE_VARIABLES = [
@@ -4407,12 +4928,13 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
           ${sendChoiceRowTpl('sendPosition', '主聊天文字发送位置', SEND_POSITIONS)}
           ${sendChoiceRowTpl('sendContentType', '发送给 AI 的内容类型', SEND_CONTENT_TYPES)}
           ${cfgRowTpl('自定义提示词', '', `<div class="cfg-ctrl"><button type="button" class="btn" id="settingsJailbreakOpen" aria-haspopup="dialog" aria-controls="modalJailbreak">${icon('pencil', 14)}破限词</button></div>`)}
-          ${sendChoiceRowTpl('sendExtraApi', '额外 API', SEND_EXTRA_API_MODES)}
-          ${cfgRowTpl('额外 API 选装读取', '', `<label class="cfg-ctrl send-history">前
+          ${sendChoiceRowTpl('sendExtraApi', '选装模式', SEND_EXTRA_API_MODES,
+            '额外 API 选装：调用额外的 API 为角色挑选当下适合的服装<br>衣柜指定选装：在提示词中提到服饰名，系统会自动检测并将对应的服饰资料发送给主聊天，无需额外调用 API')}
+          <div class="cfg-row" data-extra-api-only><div><b>额外 API 选装读取</b></div><label class="cfg-ctrl send-history">前
             <input class="inp mono settings-number" id="sendHistory" type="text" inputmode="numeric" aria-label="额外 API 选装读取的前文楼层数">
             楼及本次输入
-          </label>`)}
-          <div class="cfg-row send-prompt-row">
+          </label></div>
+          <div class="cfg-row send-prompt-row" data-extra-api-only>
             ${fieldTpl('额外 API 选衣提示词', '<textarea class="inp" id="sendSelectionPrompt" rows="5"></textarea>', '', 'sendSelectionPrompt')}
           </div>
         </section>
@@ -4474,6 +4996,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       <div class="settings-pane" id="panePrivacyDisplay" hidden>
         <section class="cfg-card" aria-label="隐私显示">
           ${cfgRowTpl('显示悬浮球', '', switchTpl('toggle-fab-visible', 'settingsPreviewFabVisible', '显示悬浮球'))}
+          ${cfgRowTpl('悬浮球贴边吸附', '手动拖至屏幕左右边缘松手时自动贴边，仅露出半个悬浮球', switchTpl('toggle-fab-snap', 'settingsFabEdgeSnap', '悬浮球贴边吸附'))}
           ${cfgRowTpl('自定义悬浮球的图片', '', `<div class="cfg-ctrl fab-image-control">
             <input class="inp" type="file" id="settingsFabImage" accept="image/*" aria-label="自定义悬浮球的图片">
             <button class="btn sm" type="button" data-ui="reset-fab-image">恢复默认图标</button>
@@ -4559,22 +5082,20 @@ input,select,textarea{font:inherit;color:inherit}
 *{scrollbar-width:thin;scrollbar-color:var(--scroll-thumb) transparent}
 
 /* 悬浮球 */
-.fab-wrap{position:fixed;left:var(--fab-left,18px);top:var(--fab-top,auto);bottom:120px;z-index:99980;font:12px/1.4 var(--sans);color:var(--z100);user-select:none;touch-action:none}
-/* 去掉原生浮层的居中外观，沿用悬浮球的页面坐标，仅在变大后会越界时向内收。 */
+.fab-wrap{position:fixed;left:var(--fab-left,18px);top:var(--fab-top,auto);bottom:120px;z-index:99980;font:12px/1.4 var(--sans);color:var(--z100);user-select:none;touch-action:none;transition:left .2s ease,top .2s ease}
+.fab-wrap.dragging{transition:none}
+/* 去掉原生浮层的居中外观，沿用悬浮球的页面坐标，贴边态允许保留半隐藏坐标以准确预览。 */
 .fab-wrap:popover-open{inset:auto;left:clamp(8px,var(--fab-preview-left),calc(100dvw - var(--fab-size,44px) - 8px));top:clamp(8px,var(--fab-preview-top),calc(100dvh - var(--fab-size,44px) - 8px));margin:0;padding:0;border:0;background:transparent;overflow:visible;pointer-events:none}
+.fab-wrap:popover-open:is(.snapped-left,.snapped-right){left:var(--fab-preview-left)}
 .fab-ball{position:relative;display:grid;place-items:center;width:var(--fab-size,44px);height:var(--fab-size,44px);border-radius:14px;overflow:hidden;background:color-mix(in srgb,var(--fab-surface) 92%,transparent);border:1px solid var(--z700);color:var(--z100);box-shadow:0 10px 28px rgba(0,0,0,.65);cursor:grab;transition:border-color .15s,transform .12s;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .fab-ball:hover{border-color:var(--fab-hover);transform:scale(1.04)}
+.fab-wrap:is(.snapped-left,.snapped-right) .fab-ball:hover{transform:none}
 .fab-image{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .fab-dot{position:absolute;z-index:1;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--base-emerald);box-shadow:0 0 8px var(--base-emerald)}
+.fab-wrap.snapped-right .fab-dot{right:auto;left:6px}
 .fab-dot.off{background:var(--z500);box-shadow:none}
-.fab-menu{position:absolute;left:54px;bottom:0;width:186px;padding:6px;border-radius:11px;background:color-mix(in srgb,var(--fab-surface) 96%,transparent);border:1px solid var(--z700);box-shadow:0 16px 40px rgba(0,0,0,.75);display:flex;flex-direction:column;gap:4px;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
-.fab-wrap.right-side .fab-menu{left:auto;right:54px}
-.fab-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;border-radius:7px;font-size:12px;color:var(--z200)}
-.fab-item:hover{background:var(--z800);color:var(--solid-hover)}
-.fab-item-l{display:flex;align-items:center;gap:8px}
-.fab-error{padding:4px 10px;color:var(--z400);font-size:11px}
-.fab-badge{padding:1px 6px;border-radius:4px;font-size:10px;font-weight:600;background:rgba(52,211,153,.16);color:var(--base-emerald)}
-.fab-badge.off{background:var(--z800);color:var(--z400)}
+.fab-toast{position:absolute;top:50%;left:calc(100% + 10px);transform:translateY(-50%);padding:5px 10px;border-radius:8px;background:color-mix(in srgb,var(--fab-surface) 96%,transparent);border:1px solid var(--z700);color:var(--z100);font-size:11.5px;white-space:nowrap;box-shadow:0 10px 26px rgba(0,0,0,.65);pointer-events:none;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.fab-wrap.right-side .fab-toast{left:auto;right:calc(100% + 10px)}
 
 .overlay{position:fixed;inset:0;z-index:99990;display:grid;background:rgba(0,0,0,.76);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);font:13px/1.5 var(--sans);color:var(--z100)}
 .mono{font-family:var(--panel-mono)}
@@ -4631,7 +5152,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .btn.danger:hover,.btn.danger-solid{background:color-mix(in srgb,var(--theme-rose,#fb7185) 15%,transparent);border-color:color-mix(in srgb,var(--theme-rose,#fb7185) 40%,transparent);color:var(--rose)}
 .btn.danger-solid{background:var(--theme-rose,#e11d48);border-color:transparent;color:#fff}
 .btn.sm{padding:4px 9px;font-size:var(--wardrobe-size-11);border-radius:var(--theme-control-radius,6px)}
-:is(.top-r,.toolbar-r,.gallery-management) :is(.btn,.icon-btn):disabled{opacity:.45;cursor:default;pointer-events:none}
+:is(.top-r,.toolbar-actions,.gallery-management) :is(.btn,.icon-btn):disabled{opacity:.45;cursor:default;pointer-events:none}
 .action-row{display:flex;gap:8px}
 .icon-btn{display:grid;place-items:center;width:30px;height:30px;border-radius:var(--theme-control-radius,7px);color:var(--z400);border:1px solid transparent;transition:all .15s;flex:none}
 .icon-btn:hover{background:var(--z900);border-color:var(--line);color:var(--z100)}
@@ -4644,6 +5165,8 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .top{position:relative;display:flex;align-items:center;justify-content:space-between;gap:14px;height:54px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--z950);flex:none}
 .top-l,.top-r{display:flex;align-items:center;gap:8px;z-index:2}
 .brand{display:flex;align-items:center;gap:8px}
+.brand-text{display:flex;flex-direction:column;line-height:1.15;min-width:0}
+.brand-version{font:500 var(--wardrobe-size-10)/1.1 var(--panel-mono);color:var(--z500);white-space:nowrap}
 .logo{display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--z900);border:1px solid var(--z700);color:var(--z100)}
 .brand h1{font-size:var(--wardrobe-size-13-5);font-weight:600;white-space:nowrap}
 .wb-switcher{display:flex;align-items:center;gap:6px;padding-left:8px;border-left:1px solid var(--line)}
@@ -4673,6 +5196,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .side-sec{padding:12px 12px 8px}
 .side-sec + .side-sec{border-top:1px solid var(--line)}
 .owner-switch{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:3px;border-radius:10px;background:var(--tab-well);border:1px solid var(--z700)}
+.mobile-quick-bar{display:none}
 .owner-btn{display:flex;align-items:center;justify-content:center;gap:6px;padding:7px 8px;border-radius:var(--theme-control-radius,7px);font-size:var(--wardrobe-size-12);color:var(--z400);white-space:nowrap;transition:all .15s}
 .owner-btn b{font-weight:600}
 .owner-btn.on{background:var(--tab-active);color:var(--z50)}
@@ -4686,9 +5210,11 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .category-section .side-h{gap:8px}
 .category-section .icon-btn{flex:none}
 .category-tabs{display:flex;gap:5px;min-width:0}
-.category-tabs [role="tab"]{padding:6px 7px;border-bottom:2px solid transparent;white-space:nowrap}
+.category-tabs [role="tab"]{display:inline-flex;align-items:center;gap:4px;padding:6px 7px;border-bottom:2px solid transparent;white-space:nowrap}
 .category-tabs [role="tab"]:hover{color:var(--z200)}
 .category-tabs [aria-selected="true"]{border-bottom-color:currentColor;color:var(--z100)}
+.cat-chevron,.cat-active-dot{display:none}
+.category-tabs [role="tab"].has-filter .cat-active-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--accent);flex:none}
 .category-parts{list-style:none}
 
 .nav-list{display:flex;flex-direction:column;gap:2px}
@@ -4705,12 +5231,15 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 
 /* 中栏：单品画廊 */
 .mid{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--z925)}
-.toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--z950)}
-.search{position:relative;flex:1;min-width:200px;max-width:320px}
+.toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--z950)}
+.search{order:1;margin-inline-end:auto;position:relative;flex:1;min-width:200px;max-width:320px}
 .search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--z500);pointer-events:none}
 .search .inp{padding-left:32px;padding-right:42px}
 .search kbd{position:absolute;right:8px;top:50%;transform:translateY(-50%);padding:1px 5px;border-radius:4px;background:var(--z800);border:1px solid var(--z700);font:var(--wardrobe-size-10) var(--panel-mono);color:var(--z400)}
-.toolbar-r{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.toolbar-rating-row{order:2;display:inline-flex;align-items:center;gap:6px}
+.toolbar-rating-row .seg{gap:2px}
+.mobile-search-toggle{display:none}
+.toolbar-actions{order:3;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .seg{display:inline-flex;align-items:center;padding:2px;border-radius:8px;background:var(--z900);border:1px solid var(--line);font-size:var(--wardrobe-size-11)}
 .seg button{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:6px;color:var(--z400)}
 .seg button.on{background:var(--z700);color:var(--z50);font-weight:500}
@@ -4741,13 +5270,6 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .batch-stat{font-size:var(--wardrobe-size-11-5);color:var(--z200)}
 .batch-stat b{color:var(--emerald);font-family:var(--panel-mono)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:var(--theme-gallery-gap,14px)}
-
-.card-add{display:flex;flex-direction:column;justify-content:space-between;border-radius:var(--theme-card-radius,10px);border:1.5px dashed var(--z700);background:linear-gradient(180deg,color-mix(in srgb,var(--theme-gradient-start,var(--theme-raised-surface,var(--gradient-top))) 55%,transparent),color-mix(in srgb,var(--gradient-bottom) 80%,transparent));color:var(--z400);transition:all .16s;overflow:hidden;cursor:pointer}
-.card-add:hover{border-color:var(--z400);background:var(--z900);color:var(--z100);transform:translateY(-2px)}
-.card-add-body{aspect-ratio:3/4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:18px;text-align:center}
-.card-add-ic{display:grid;place-items:center;width:48px;height:48px;border-radius:12px;background:var(--z900);border:1px solid var(--z700);color:var(--z200)}
-.card-add:hover .card-add-ic{background:var(--z100);color:var(--z950)}
-.card-add-title{font-size:var(--wardrobe-size-13);font-weight:600;color:var(--z100)}
 
 /* 隔离卡片内部的布局和样式更新，卡片外部仍按内容自动定高。 */
 .card{position:relative;contain:layout style;display:flex;flex-direction:column;border-radius:var(--theme-card-radius,10px);overflow:hidden;background:var(--z900);border:1px solid var(--line);transition:transform .15s,border-color .15s;cursor:pointer;box-shadow:var(--card-shadow)}
@@ -4798,9 +5320,6 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 
 /* 列表布局与网格共用卡片节点。 */
 .grid.list{grid-template-columns:1fr;gap:var(--theme-gallery-gap,8px)}
-.grid.list .card-add{flex-direction:row;align-items:center;padding:10px 14px}
-.grid.list .card-add-body{aspect-ratio:auto;flex-direction:row;padding:0;gap:12px;text-align:left}
-.grid.list .card-add-ic{width:36px;height:36px}
 .grid.list .card-top,.grid.list .card-hover{display:none}
 .grid.list .card{flex-direction:row;align-items:center;padding:8px 12px;gap:14px}
 .grid.list .thumb{width:48px;height:64px;aspect-ratio:auto;border-radius:6px;flex:none}
@@ -4812,32 +5331,27 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 
 /* 右栏属性面板 */
 .insp{display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--line);background:var(--z950)}
-#galleryInspector{position:relative;min-width:0}
+#galleryInspector{min-width:0}
 .gallery-inspector-content{display:flex;flex:1;flex-direction:column;min-height:0}
-.insp-toggle.icon-btn{display:none}
-.insp-toggle-label{display:none}
-/* 折叠只占用桌面画廊的第三列，窄屏仍通过原有详情视图显示表单。 */
+.insp-title-text{font-size:var(--wardrobe-size-12);font-weight:600;white-space:nowrap}
+.insp-id-foot{display:none}
+/* 桌面关闭属性面板后，将右栏空间还给画廊。 */
 @media (width > 960px){
-  #wsGallery:has(#inspToggle[aria-expanded="false"]){grid-template-columns:280px minmax(0,1fr) 44px}
-  .insp-toggle.icon-btn{position:absolute;z-index:1;inset-block-start:7px;inset-inline-end:10px;display:grid}
-  .insp-toggle[aria-expanded="true"] svg{rotate:180deg}
-  .insp-toggle[aria-expanded="false"]{inset-inline-end:3px;width:36px;height:auto;gap:9px;padding:7px 0}
-  .insp-toggle[aria-expanded="false"] .insp-toggle-label{display:block;writing-mode:vertical-rl;font-size:var(--wardrobe-size-12);white-space:nowrap}
-  .insp-toggle[aria-expanded="false"] + .gallery-inspector-content{display:none}
-  #galleryInspector .insp-h{padding-inline-end:46px}
+  #wsGallery:has(#galleryInspector[hidden]){grid-template-columns:280px minmax(0,1fr)}
   #galleryInspector :is(.insp-h-l,.insp-h-r){white-space:nowrap}
   #galleryInspector .insp-h-l{min-width:0}
   #galleryInspector .insp-h-r{flex:none}
   #inspId{display:block;overflow:hidden;text-overflow:ellipsis}
-  #inspEmpty{padding:14px 46px 14px 16px}
 }
 .insp-h{display:flex;align-items:center;justify-content:space-between;gap:8px;height:46px;padding:0 16px;border-bottom:1px solid var(--line);flex:none}
 .insp-h-l,.insp-h-r,.insp-f-r{display:flex;align-items:center;gap:8px}
 .insp-h .back{display:none}
 .gallery-empty{margin:0;color:var(--z400);font-size:var(--wardrobe-size-13)}
 .io-summary{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--z300)}
-:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision):modal{overscroll-behavior:contain}
-:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision)::backdrop{overflow:hidden;overscroll-behavior:contain}
+:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalCatDeleteConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision):modal{overscroll-behavior:contain}
+:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalCatDeleteConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision)::backdrop{overflow:hidden;overscroll-behavior:contain}
+/* 导入的长分类名可在确认框内折行，避免窄屏横向溢出。 */
+#categoryDeletePrompt{font-size:var(--wardrobe-size-12-5);color:var(--z300);overflow-wrap:anywhere}
 .unsaved-dot{display:inline-flex;align-items:center;gap:5px;font-size:var(--wardrobe-size-11);color:var(--amber)}
 .unsaved-dot::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amber)}
 .insp-b{flex:1;overflow-y:auto;padding:14px 16px 18px;display:flex;flex-direction:column;gap:14px}
@@ -5238,16 +5752,19 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .slider-wrap .slider-num{width:70px;text-align:center}
 .cfg-card{border-radius:10px;background:var(--recessed-surface);border:1px solid var(--z700);overflow:hidden}
 .cfg-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 16px}
+.cfg-row-has-note{flex-wrap:wrap;row-gap:6px}
+.cfg-row.is-inactive{opacity:.48;transition:opacity .15s}
 .cfg-row + .cfg-row{border-top:1px solid var(--line)}
 .cfg-row b{display:block;font-size:var(--wardrobe-size-12-5);font-weight:500;color:var(--z200)}
-.cfg-row small{display:block;margin-top:2px;font-size:var(--wardrobe-size-11);color:var(--z500)}
+.cfg-row small{display:block;margin-top:3px;font-size:var(--wardrobe-size-11);line-height:1.5;color:var(--z500)}
+.cfg-row .cfg-row-note{width:100%;margin-top:0}
 /* 让窄屏换行和新增标签行撑开内容卡片，由页签自身负责滚动。 */
 .settings-pane>.cfg-card{flex:none}
-#paneSendContent .cfg-ctrl{width:min(350px,100%)}
+#paneSendContent .cfg-ctrl{width:min(370px,100%);flex:none}
 .send-options{display:flex;flex-wrap:wrap;gap:6px}
-.send-option{display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);font-size:var(--wardrobe-size-12);cursor:pointer}
+.send-option{display:flex;align-items:center;gap:5px;padding:5px 7px;border:1px solid var(--z700);border-radius:7px;background:var(--z900);color:var(--z300);font-size:var(--wardrobe-size-12);white-space:nowrap;cursor:pointer}
 .send-option:has(input:checked){border-color:var(--z400);background:var(--z800);color:var(--z50)}
-.send-option input{accent-color:var(--accent);flex:none}
+.send-option input{margin:0;accent-color:var(--accent);flex:none}
 .send-history{display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--z300);font-size:var(--wardrobe-size-12)}
 .send-prompt-row>.form-group{width:100%}
 .story-tag-settings{display:grid;gap:12px;padding:12px 16px}
@@ -5333,18 +5850,50 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   .ws-tab{flex:1;justify-content:center;min-height:32px}
   .cols{grid-template-columns:minmax(0,1fr)}
   .side{display:none}
-  /* 窄屏只展示分类区，将相同的页签和管理入口放在画廊上方，不复制控件。 */
+  /* 窄屏与手机端在画廊上方展示合并的快捷切换栏与可折叠分类区。 */
   #wsGallery{grid-template-rows:auto minmax(0,1fr)}
   #wsGallery .side{display:block;min-width:0;border-right:0;border-bottom:1px solid var(--line)}
-  #wsGallery .side-sec:not(.category-section),.panel.detail-open #wsGallery .side{display:none}
+  #wsGallery .side-sec:not(.owner-section):not(.category-section),.panel.detail-open #wsGallery .side{display:none}
   .panel.detail-open #wsGallery{grid-template-rows:minmax(0,1fr)}
-  #wsGallery .category-section{padding-top:6px;border-top:0;overflow:visible}
-  .category-section .nav-list{flex-direction:row;overflow-x:auto;overscroll-behavior-inline:contain}
+  #wsGallery .owner-section{padding:8px 12px 6px}
+  #wsGallery .owner-switch{display:none}
+  .mobile-quick-bar{display:flex;align-items:center;gap:6px}
+  .mq-btn{display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;padding:6px 8px;border-radius:var(--theme-control-radius,8px);background:var(--z900);border:1px solid var(--z700);color:var(--z200);font-size:var(--wardrobe-size-12);white-space:nowrap;transition:all .15s}
+  .mq-owner,.mq-affil{flex:1 1 0;min-width:0}
+  .mq-owner b,.mq-affil span{overflow:hidden;text-overflow:ellipsis}
+  .mq-btn em{font:600 var(--wardrobe-size-11) var(--panel-mono);color:var(--z400)}
+  .mq-btn em:empty{display:none}
+  .mq-owner[data-owner="Char"]{border-color:color-mix(in srgb,var(--theme-emerald,#34d399) 42%,var(--z700))}
+  .mq-owner[data-owner="Char"] em{color:var(--emerald)}
+  .mq-owner[data-owner="User"]{border-color:color-mix(in srgb,var(--theme-sky,#38bdf8) 42%,var(--z700))}
+  .mq-owner[data-owner="User"] em{color:var(--sky)}
+  .mq-affil[data-affil="char"]{background:color-mix(in srgb,var(--theme-emerald,#34d399) 14%,var(--z900));border-color:var(--emerald);color:var(--emerald)}
+  .mq-affil[data-affil="char"] em{color:var(--emerald)}
+  .mq-affil[data-affil="user"]{background:color-mix(in srgb,var(--theme-sky,#38bdf8) 14%,var(--z900));border-color:var(--sky);color:var(--sky)}
+  .mq-affil[data-affil="user"] em{color:var(--sky)}
+  .mq-fav{flex:none;width:36px;height:36px;padding:0;color:var(--z400)}
+  .mq-fav.on{background:color-mix(in srgb,var(--theme-amber,#fbbf24) 14%,var(--z900));border-color:var(--amber);color:var(--amber)}
+  .mq-fav.on svg{fill:var(--amber)}
+  #wsGallery .category-section{padding:4px 12px 6px;border-top:1px solid var(--line);overflow:visible}
+  #wsGallery .category-section .side-h{padding:0}
+  .cat-chevron{display:inline-flex;align-items:center;color:var(--z500);transform:rotate(-90deg);transition:transform .16s,color .16s}
+  .category-tabs [role="tab"].cat-open .cat-chevron{transform:rotate(0deg);color:var(--z200)}
+  .category-section.mobile-collapsed .category-tabs [aria-selected="true"]{border-bottom-color:transparent;color:var(--z300)}
+  .category-section.mobile-collapsed :is(#categoryPane-clothing,#categoryPane-parts){display:none!important}
+  .category-section .nav-list{flex-direction:row;overflow-x:auto;overscroll-behavior-inline:contain;padding-top:6px}
   .category-section .nav{flex:none;width:auto}
   #wsGallery .insp,.panel.detail-open #wsGallery .mid{display:none}
   .panel.detail-open #wsGallery .insp{display:flex}
   .panel.detail-open .chat-wear{display:none}
+  /* 窄屏详情替代画廊，面板内使用左侧返回键。 */
   .insp-h .back{display:grid}
+  .insp-h .insp-close{display:none}
+  #galleryInspector .insp-h-l,#galleryInspector .insp-h-r{white-space:nowrap;flex-wrap:nowrap;min-width:0}
+  #galleryInspector .insp-h-r{flex:none}
+  #inspId{display:none}
+  #inspUnsaved{white-space:nowrap}
+  .insp-id-foot{display:flex;justify-content:flex-end;margin-top:auto;padding-top:4px}
+  .insp-id-foot .badge{max-width:100%;overflow:hidden;text-overflow:ellipsis;font-size:var(--wardrobe-size-10);color:var(--z500);opacity:.85}
   /* 窄屏整页滚动，各区按内容占位，避免套装库被后面的网格覆盖。 */
   #wsMatrix{overflow-y:auto;grid-auto-rows:max-content;align-content:start}
   #wsMatrix .side{display:flex;max-height:180px;border-bottom:1px solid var(--line)}
@@ -5366,7 +5915,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   .settings-pane{padding:12px}
   .role-grid{grid-template-columns:minmax(0,1fr)}
   .settings-pane .cfg-row{flex-direction:column;align-items:flex-start;gap:8px}
-  .settings-pane .cfg-ctrl{width:100%}
+  .settings-pane .cfg-ctrl,#paneSendContent .cfg-ctrl{width:100%}
 }
 @media (max-width:480px){
   .rating-picker{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -5398,26 +5947,29 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   #wsGallery .mid{display:block;overflow:visible}
   #wsGallery .gwrap{overflow:visible;padding:10px 12px 18px;gap:10px}
 
-  /* 分类：横向滑动的胶囊，点击区更明确 */
-  #wsGallery .side-sec{padding:8px 12px 2px}
-  /* 原 ≤960px 规则把 USER/Char 切换整块藏掉了，手机上无法切换归属；这里把它放回分类上方 */
-  #wsGallery .side>.side-sec:first-child{display:block}
-  .owner-btn{min-height:38px}
-  .category-section .side-h{padding-bottom:4px}
-  .category-section .nav-list{gap:6px;padding:2px 0 8px;scrollbar-width:none}
+  /* 快捷区与分类：横向滑动胶囊，默认折叠省出卡片展示空间 */
+  #wsGallery .owner-section{padding:8px 12px 6px}
+  .mq-owner,.mq-affil{min-height:38px}
+  .mq-fav{width:38px;height:38px}
+  #wsGallery .category-section{padding:4px 12px 6px}
+  .category-section .nav-list{gap:6px;padding:6px 0 4px;scrollbar-width:none}
   .category-section .nav-list::-webkit-scrollbar{display:none}
   .category-section .nav{padding:6px 12px;border:1px solid var(--line);border-radius:999px;white-space:nowrap}
   .category-section .nav.on{border-color:var(--z500)}
 
-  /* 工具栏：搜索独占一行；分级整行均分；三个操作按钮等宽一行 */
-  .toolbar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px 12px}
-  .search{max-width:none;min-width:0;width:100%}
+  /* 工具栏：首行「搜索图标 + 尺度分级」同行，搜索框默认折叠点击向下展开，三个操作按钮等宽一行 */
+  .toolbar{display:flex;flex-direction:column;align-items:stretch;gap:8px;padding:8px 12px}
+  .toolbar-rating-row{order:1;display:flex;align-items:center;gap:6px;width:100%}
+  .mobile-search-toggle{display:grid;flex:none;width:34px;height:34px;border:1px solid var(--line);background:var(--z900);border-radius:8px;color:var(--z300)}
+  .mobile-search-toggle.on{border-color:var(--z400);background:var(--z800);color:var(--z50)}
+  .toolbar-rating-row .seg{flex:1 1 0;min-width:0;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+  .toolbar-rating-row .seg button{justify-content:center;padding:6px 2px}
+  #gallerySearchWrap{order:2;display:none;max-width:none;min-width:0;width:100%;margin-inline-end:0}
+  #galleryToolbar.search-open #gallerySearchWrap{display:block}
   .search kbd{display:none}
   .search .inp{padding-right:12px}
-  .toolbar-r{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
-  .toolbar-r .seg{grid-column:1/-1;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
-  .toolbar-r .seg button{justify-content:center;padding:6px 2px}
-  .toolbar-r>.btn{min-width:0;padding:6px 4px}
+  .toolbar-actions{order:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%}
+  .toolbar-actions>.btn{min-width:0;padding:6px 4px}
 
   /* 子栏：标签独占一行横向滑动，管理与排序在下一行 */
   .subbar{padding:8px 12px;gap:8px}
@@ -5432,7 +5984,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   /* 卡片网格：固定两列（原来 178px 的最小宽度在手机上只能放下一列） */
   .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--theme-gallery-gap,10px)}
   .grid.list{grid-template-columns:minmax(0,1fr);gap:var(--theme-gallery-gap,8px)}
-  .card-add-body{padding:12px}
   .cmeta{padding:8px 9px;gap:5px}
   .fav-top-btn{width:30px;height:30px}
   .card-check{width:28px;height:28px}
@@ -5480,6 +6031,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   .backdrop{padding:max(10px,env(safe-area-inset-top,0px)) 10px max(10px,env(safe-area-inset-bottom,0px))}
   .modal.lg{width:100%;max-height:calc(100dvh - 20px)}
   .settings-modal{height:calc(100dvh - 20px)}
+  .send-options{gap:4px}
+  .send-option{gap:4px;padding:5px 6px;font-size:var(--wardrobe-size-11-5)}
   .picker-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 }
 `;
@@ -5506,14 +6059,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
 <!-- 悬浮球 -->
 <div class="fab-wrap" id="fabWrap">
-  <button type="button" class="fab-ball" id="fabBall" aria-label="衣柜快捷菜单" aria-expanded="false" aria-controls="fabMenu" title="按住可拖动位置">
+  <button type="button" class="fab-ball" id="fabBall" aria-label="打开衣柜面板，双击开关插件" title="单击打开衣柜，双击开关插件，拖动调整位置">
     ${icon('hanger', 20)}<img class="fab-image" id="fabImage" alt="" draggable="false" hidden><span class="fab-dot" id="fabDot"></span>
   </button>
-  <div class="fab-menu" id="fabMenu" hidden>
-    <button class="fab-item" data-ui="fab-toggle-plugin" aria-pressed="true"><span class="fab-item-l">${icon('power', 14)}<span>插件功能</span></span><span class="fab-badge" id="fabPluginState">已开启</span></button>
-    <button class="fab-item" data-ui="fab-open-wardrobe"><span class="fab-item-l">${icon('hanger', 14)}<span>打开衣柜面板</span></span></button>
-    <p class="fab-error" id="fabPluginError" role="status" hidden>无法保存开关状态，本页仍已生效。</p>
-  </div>
+  <span class="fab-toast" id="fabToast" role="status" aria-live="polite" hidden></span>
 </div>
 
 <div class="overlay" id="overlay" hidden>
@@ -5522,7 +6071,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     <!-- 1. 顶部全局导航栏 -->
     <header class="top">
       <div class="top-l">
-        <div class="brand"><div class="logo">${icon('hanger', 15)}</div><h1>酒馆衣柜</h1></div>
+        <div class="brand"><div class="logo">${icon('hanger', 15)}</div><div class="brand-text"><h1>酒馆衣柜</h1><span class="brand-version" id="wardrobeVersion">V${escapeHTML(SCRIPT_VERSION)}</span></div></div>
         <div class="wb-switcher">
           <div class="wb-controls">
             <select class="inp wb-select" id="wbSelect" aria-label="当前衣柜"></select>
@@ -5537,8 +6086,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
       <div class="api-pool-dock">
         <span class="pool-tag">选衣 API 候选池:</span>
-        <span class="pool-tag">USER <b class="user" id="poolUserCount">0 件</b></span>
         <span class="pool-tag">Char <b class="char" id="poolCharCount">0 件</b></span>
+        <span class="pool-tag">USER <b class="user" id="poolUserCount">0 件</b></span>
       </div>
 
       <div class="top-r">
@@ -5553,10 +6102,15 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     <!-- 单品画廊 -->
     <div class="cols" id="wsGallery">
       <aside class="side">
-        <div class="side-sec">
+        <div class="side-sec owner-section">
           <div class="owner-switch">
-            <button class="owner-btn" data-ui="owner-tab" data-owner="User" aria-pressed="false">${icon('user', 14)}<b>USER 玩家</b><em id="galleryUserCount"></em></button>
             <button class="owner-btn on" data-ui="owner-tab" data-owner="Char" aria-pressed="true">${icon('user', 14)}<b>Char 角色</b><em id="galleryCharCount"></em></button>
+            <button class="owner-btn" data-ui="owner-tab" data-owner="User" aria-pressed="false">${icon('user', 14)}<b>USER 玩家</b><em id="galleryUserCount"></em></button>
+          </div>
+          <div class="mobile-quick-bar" id="mobileQuickBar">
+            <button type="button" class="mq-btn mq-owner" id="mobileOwnerToggle" data-ui="mobile-toggle-owner" aria-label="切换角色与玩家画廊">${icon('user', 14)}<b id="mobileOwnerLabel">Char 角色</b><em id="mobileOwnerCount"></em>${icon('swap', 12)}</button>
+            <button type="button" class="mq-btn mq-affil" id="mobileAffilToggle" data-ui="mobile-cycle-affil" aria-label="切换归属筛选">${icon('send', 13)}<span id="mobileAffilLabel">所有归属</span><em id="mobileAffilCount"></em></button>
+            <button type="button" class="mq-btn mq-fav" id="mobileFavToggle" data-ui="mobile-toggle-fav" aria-label="常用收藏" aria-pressed="false">${icon('star', 15)}</button>
           </div>
         </div>
 
@@ -5569,18 +6123,14 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
           </div>
         </div>
 
-        <div class="side-sec category-section">
+        <div class="side-sec category-section mobile-collapsed" id="categorySection">
           <div class="side-h">
             <div class="category-tabs" id="categoryTabs" role="tablist" aria-label="分类">
-              ${CATEGORY_TABS.map(({ id, label }, index) => `<button type="button" id="categoryTab-${id}" role="tab" aria-controls="categoryPane-${id}" aria-selected="${index === 0}" tabindex="${index === 0 ? '0' : '-1'}">${label}</button>`).join('')}
+              ${CATEGORY_TABS.map(({ id, label }, index) => `<button type="button" id="categoryTab-${id}" role="tab" aria-controls="categoryPane-${id}" aria-selected="${index === 0}" tabindex="${index === 0 ? '0' : '-1'}"><span>${label}</span><i class="cat-active-dot" aria-hidden="true"></i><span class="cat-chevron" aria-hidden="true">${icon('chevron', 12)}</span></button>`).join('')}
             </div>
             <button type="button" class="icon-btn sm" id="openCategoryManager" data-ui="open-cat-mgr" aria-label="管理服饰分类" title="管理服饰分类">${icon('plus', 13)}</button>
           </div>
-          <div class="nav-list" id="categoryPane-clothing" role="tabpanel" aria-labelledby="categoryTab-clothing">
-            ${CATEGORIES.map(({ name, dot }, index) => navTpl(name, '', `<i class="cat-dot" style="background:${dot}"></i>`,
-              { countId: `galleryCategory${index}`, action: 'gallery-category', value: name })).join('')}
-            <div id="galleryAdditionalCategories" style="display:contents"></div>
-          </div>
+          <div class="nav-list" id="categoryPane-clothing" role="tabpanel" aria-labelledby="categoryTab-clothing"></div>
           <div id="categoryPane-parts" role="tabpanel" aria-labelledby="categoryTab-parts" tabindex="0" hidden>
             <ul class="nav-list category-parts" id="galleryParts"></ul>
           </div>
@@ -5588,13 +6138,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       </aside>
 
       <main class="mid">
-        <div class="toolbar">
-          <div class="search">${icon('search', 14)}<input id="gallerySearch" class="inp" placeholder="搜索标题、描述、分类或 #标签" aria-label="搜索服饰" aria-keyshortcuts="Control+K Meta+K"><kbd>⌘K</kbd></div>
-          <div class="toolbar-r">
-            <div class="seg">
+        <div class="toolbar" id="galleryToolbar">
+          <div class="toolbar-rating-row">
+            <button type="button" class="icon-btn mobile-search-toggle" id="mobileSearchToggle" data-ui="toggle-mobile-search" aria-label="展开或收起搜索" aria-expanded="false" aria-controls="gallerySearchWrap">${icon('search', 15)}</button>
+            <div class="seg" id="galleryRatingSeg">
               <button class="on" data-ui="gallery-rating" aria-pressed="true">全部</button>
               ${RATINGS.map(r => `<button data-ui="gallery-rating" data-value="${ratingOption(r.key)}" aria-pressed="false"><i style="background:${r.dot}"></i>${r.label}</button>`).join('')}
             </div>
+          </div>
+          <div class="search" id="gallerySearchWrap">${icon('search', 14)}<input id="gallerySearch" class="inp" placeholder="搜索标题、描述、分类或 #标签" aria-label="搜索服饰" aria-keyshortcuts="Control+K Meta+K"><kbd>⌘K</kbd></div>
+          <div class="toolbar-actions">
             <button class="btn" type="button" data-ui="open-outfit-split" aria-haspopup="dialog">整套拆分</button>
             <button class="btn" id="batchVisionStart" type="button" data-ui="open-batch-vision" aria-haspopup="dialog">${icon('zap', 14)}一键识图</button>
             ${actionBtn('open-add-modal', '添加新服饰', 'solid', 'plus', 14)}
@@ -5613,7 +6166,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
               ${actionBtn('open-gallery-tags', '管理标签', 'sm')}
               <button class="btn sm" type="button" id="btnToggleBatch" data-ui="toggle-batch-mode" aria-pressed="false" aria-controls="gwrapBar">${icon('checkSquare', 12)}批量管理</button>
             </div>
-            <select id="gallerySort" class="inp" aria-label="画廊排序" style="width:auto;padding:3px 24px 3px 8px;font-size:var(--wardrobe-size-11)"><option value="default">默认排序</option><option value="equipped">已装备优先</option><option value="recent">最近使用优先</option><option value="title">按标题名称</option></select>
+            <select id="gallerySort" class="inp" aria-label="画廊排序" style="width:auto;padding:3px 24px 3px 8px;font-size:var(--wardrobe-size-11)"><option value="default">默认排序</option><option value="imported">导入时间</option><option value="equipped">已装备优先</option><option value="recent">最近使用优先</option><option value="title">按标题名称</option></select>
             <div class="seg" role="group" aria-label="画廊视图">
               ${[['grid', '网格'], ['list', '列表']].map(([mode, label], index) =>
                 `<button type="button"${index ? '' : ' class="on"'} data-ui="view-mode" data-mode="${mode}" title="${label}模式" aria-label="${label}模式" aria-pressed="${!index}" aria-controls="grid">${icon(mode, 13)}</button>`
@@ -5630,13 +6183,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
               ${actionBtn('batch-clear', '清空勾选', 'sm ghost')}
             </div>
             <div class="gwrap-bar-r" role="group" aria-label="批量修改">
-              <button type="button" class="btn sm batch-toggle" data-ui="batch-owner-user" aria-pressed="false" disabled>${icon('check', 12)}归属 USER</button>
               <button type="button" class="btn sm batch-toggle" data-ui="batch-owner-char" aria-pressed="false" disabled>${icon('check', 12)}归属 Char</button>
+              <button type="button" class="btn sm batch-toggle" data-ui="batch-owner-user" aria-pressed="false" disabled>${icon('check', 12)}归属 USER</button>
               <button type="button" class="btn sm batch-toggle" data-ui="batch-fav" aria-pressed="false" disabled>${icon('star', 12)}收藏</button>
               <form class="batch-category-form" id="batchCategoryForm">
-                <select class="inp" id="batchCategory" aria-label="批量设置服饰分类" required disabled>
-                  <option value="" disabled selected>服饰分类</option>
-                  ${clothingCategoryOptionsTpl()}
+                <select class="inp" id="batchCategory" aria-label="批量设置服饰分类" disabled>
+                  ${batchCategoryOptionsTpl()}
                 </select>
                 <button type="submit" class="btn sm" id="batchCategoryApply" aria-label="应用所选服饰分类" disabled>应用</button>
               </form>
@@ -5646,10 +6198,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
             </div>
           </div>
           <div class="grid" id="grid">
-            <!-- 新建入口固定在首位，筛选和重排只替换后续节点。 -->
-            <button type="button" class="card-add" data-ui="open-add-modal" title="添加服饰，也可以 Ctrl+V 粘贴图片或图片链接">
-              <div class="card-add-body"><div class="card-add-ic">${icon('plus', 22, 2)}</div><div class="card-add-title">添加新服饰</div></div>
-            </button>
             <div id="galleryEmpty" hidden><p class="gallery-empty" id="galleryEmptyMessage" role="status"></p><button type="button" class="btn sm" id="galleryClearFilters" data-ui="gallery-clear">清除筛选</button></div>
           </div>
         </div>
@@ -5657,19 +6205,19 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
       <!-- 4. 右栏：属性面板 -->
       <aside class="insp" id="galleryInspector" hidden>
-        <button type="button" class="icon-btn insp-toggle" id="inspToggle" data-ui="toggle-inspector"
-                aria-label="服饰属性面板" aria-expanded="true" aria-controls="inspContent">
-          ${icon('back', 16)}<span class="insp-toggle-label" aria-hidden="true">服饰属性面板</span>
-        </button>
         <div class="gallery-inspector-content" id="inspContent">
           <div class="insp-pane" id="inspEmpty" aria-live="polite"><p class="gallery-empty">请选择一件服饰。</p></div>
           <div class="insp-h">
             <div class="insp-h-l">
-              <button class="icon-btn back" data-ui="close-detail" aria-label="返回单品画廊">${icon('back', 16)}</button>
-              <span class="dim" style="font-size:var(--wardrobe-size-12);font-weight:600">服饰属性面板</span>
+              <button type="button" class="icon-btn back" id="inspBack" data-ui="close-detail" aria-label="返回单品画廊">${icon('back', 16)}</button>
+              <span class="dim insp-title-text">服饰属性面板</span>
               <span class="badge" id="inspId"></span>
             </div>
-            <div class="insp-h-r"><span id="inspUnsaved" class="dim" role="status">已保存</span><button type="button" id="inspFavorite" class="icon-btn sm fav-top-btn" data-ui="insp-favorite" aria-label="收藏当前服饰" aria-pressed="false">${icon('star', 15)}</button></div>
+            <div class="insp-h-r">
+              <span id="inspUnsaved" class="dim" role="status">已保存</span>
+              <button type="button" id="inspFavorite" class="icon-btn sm fav-top-btn" data-ui="insp-favorite" aria-label="收藏当前服饰" aria-pressed="false">${icon('star', 15)}</button>
+              <button type="button" class="icon-btn insp-close" data-ui="close-detail" aria-label="关闭服饰属性面板" title="关闭服饰属性面板">${icon('x', 16)}</button>
+            </div>
           </div>
 
           <div class="insp-b">
@@ -5677,23 +6225,23 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
               ${tabsTpl(INSPECTOR_TABS, 'insp-tab', 'insp-tab')}
             </div>
 
-            <!-- Tab 1：1. 基础属性 -->
+            <!-- Tab 1：基础属性 -->
             <div class="insp-pane" id="inspPaneBasic">
               ${dualMediaTpl()}
               ${fieldTpl('服饰标题', '<input class="inp" id="inspTitle" required>', '必填', 'inspTitle')}
-              ${ownerCatSelectTpl('inspOwner', 'inspCat')}
+              ${ownerCatSelectTpl('inspOwner', 'inspCat', true)}
               ${wearSlotFieldTpl('inspWearSlot', '部位分类')}
               ${fieldTpl('尺度分级', `${ratingPickerTpl('inspRatingPicker')}<span class="dim" id="inspUnknownRating"></span>`)}
               ${tagEditorTpl('特征标签', 'tagInput')}
               ${fieldTpl('服饰细节描述', '<textarea class="inp" id="inspDesc" rows="3"></textarea>', '', 'inspDesc')}
             </div>
 
-            <!-- Tab 2：2. AI 视觉工坊 -->
+            <!-- Tab 2：AI 视觉工坊 -->
             <div class="insp-pane" id="inspPaneAI" hidden>
               ${visionWorkshopTpl('insp')}
             </div>
 
-            <!-- Tab 3：3. 世界书绑定 -->
+            <!-- Tab 3：世界书绑定 -->
             <div class="insp-pane" id="inspPaneWorld" hidden>
               <div class="cfg-card">
                 ${cfgRowTpl(
@@ -5715,6 +6263,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
                 ${tagEditorTpl('绑定专属人物', 'charInput', '输入人物名称后回车')}
               </fieldset>
             </div>
+            <div class="insp-id-foot"><span class="badge" id="inspIdMobile"></span></div>
           </div>
 
           <div class="insp-f">
@@ -5797,7 +6346,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         <span id="statusWardrobe"></span>
         <span style="color:var(--emerald)" id="statusPoolText"></span>
       </div>
-      <div class="status-r"><span>悬浮球支持左键拖拽位置</span><span>按 Esc 关闭弹窗或面板</span></div>
+      <div class="status-r"><span>悬浮球双击可开关插件功能</span><span>按 Esc 关闭面板</span></div>
     </footer>
     <p class="panel-notice" id="panelOpenNotice" role="status"></p>
 
@@ -5822,7 +6371,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       'modalMatrixSlotName',
       '添加槽位',
       `<form id="matrixSlotNameForm" novalidate>
-        ${fieldTpl('槽位名称', '<input class="inp" id="matrixSlotName" required autofocus>', '', 'matrixSlotName')}
+        ${fieldTpl('槽位名称', '<input class="inp" id="matrixSlotName" required>', '', 'matrixSlotName')}
       </form>`,
       `<button class="btn danger" id="matrixRemoveSlot" data-ui="matrix-remove-slot" hidden>${icon('trash', 13)}删除槽位</button>
        <div class="action-row">${dismissBtn('取消')}<button class="btn solid" id="matrixConfirmSlotName" type="submit" form="matrixSlotNameForm">添加槽位</button></div>`,
@@ -5835,6 +6384,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       `<form class="add-form-col" id="matrixSaveForm" novalidate>
         <p class="lbl" id="matrixSaveTitle"></p>
         ${fieldTpl('存放衣柜', '<select class="inp" id="matrixSaveWardrobe"></select>', '', 'matrixSaveWardrobe')}
+        ${fieldTpl('所属分类', '<select class="inp" id="matrixSaveCategory"></select>', '', 'matrixSaveCategory')}
       </form>`,
       `<div class="action-row">
         ${dismissBtn('取消')}
@@ -5852,14 +6402,11 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         <select class="inp picker-wardrobe" id="pickerWardrobe" aria-label="筛选衣柜"></select>
         <div class="seg" id="pickerOwnerSeg">
           <button class="on" data-ui="picker-owner" data-owner="ALL">全部归属</button>
-          <button data-ui="picker-owner" data-owner="user">USER 玩家</button>
           <button data-ui="picker-owner" data-owner="char">Char 角色</button>
+          <button data-ui="picker-owner" data-owner="user">USER 玩家</button>
         </div>
       </div>
-      <div class="picker-cats" id="pickerCatBar">
-        <button class="tag-pill on" data-ui="picker-cat" data-cat="ALL">全部分类</button>
-        ${CATEGORIES.map(c => `<button class="tag-pill" data-ui="picker-cat" data-cat="${c.name}"><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${c.dot};margin-right:4px"></i>${c.name}</button>`).join('')}
-      </div>
+      <div class="picker-cats" id="pickerCatBar"></div>
       <div class="picker-grid" id="slotPickerGrid"></div>`,
       `<div class="action-row">
         ${actionBtn('slot-unequip-current', '卸下当前槽位服饰', 'danger sm', 'trash')}
@@ -5895,7 +6442,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         <button type="button" class="btn sm danger" id="categoryDeleteSelected" disabled>${icon('trash', 13)}<span>删除所选</span></button>
       </div>
       <ul class="cat-mgr-list" id="categoryManagerList"></ul>
-      <p class="cat-mgr-empty" id="categoryManagerEmpty" role="status" hidden>暂无分类</p>
       <template id="categoryManagerRow">
         <li class="cat-mgr-row">
           <input class="cat-mgr-color" type="color">
@@ -5907,9 +6453,21 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       </template>`,
       `<form class="cat-mgr-add" id="categoryAddForm" aria-label="新增分类">
         <input class="inp" id="categoryAddName" aria-label="新分类名称" placeholder="新分类名称" required>
-        <button type="submit" class="btn solid">${icon('plus', 13)}新增</button>
+        <button type="submit" class="btn">${icon('plus', 13)}新增</button>
+        <button type="button" class="btn solid" id="categorySave">保存</button>
       </form>`,
       'category-modal'
+    )}
+
+    ${modalTpl(
+      'modalCatDeleteConfirm',
+      '确认删除分类',
+      '<p id="categoryDeletePrompt"></p>',
+      `<span></span><div class="action-row">
+        <button type="button" class="btn" data-ui="close-modals" autofocus>取消</button>
+        ${actionBtn('confirm-category-delete', '确认删除', 'danger-solid')}
+      </div>`,
+      'sm'
     )}
 
     ${modalTpl(
@@ -6013,7 +6571,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       '添加新服饰',
       `<form class="add-outfit-layout" id="addOutfitForm" aria-labelledby="modalAddOutfit-title" novalidate>
         <div class="add-form-col">
-          ${fieldTpl('服饰标题', '<input id="addTitle" class="inp" required autofocus>', '必填', 'addTitle')}
+          ${fieldTpl('服饰标题', '<input id="addTitle" class="inp" required>', '必填', 'addTitle')}
           ${fieldTpl('存入衣柜', '<select id="addWardrobe" class="inp"></select>', '', 'addWardrobe')}
           ${ownerCatSelectTpl('addOwner', 'addCategory')}
           ${wearSlotFieldTpl('addWearSlot', '穿戴部位')}
@@ -6033,8 +6591,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
           <button class="btn solid" type="submit" form="addOutfitForm">添加至衣柜</button>
         </div>
         <div class="action-row">
-          <button class="btn sky sm" type="submit" form="addOutfitForm" value="user">添加并${USER_AFFILIATION}</button>
           <button class="btn emerald sm" type="submit" form="addOutfitForm" value="char">添加并${CHAR_AFFILIATION}</button>
+          <button class="btn sky sm" type="submit" form="addOutfitForm" value="user">添加并${USER_AFFILIATION}</button>
         </div>`,
       'add-outfit-modal'
     )}
@@ -6181,6 +6739,23 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         <input type="file" id="wardrobeJsonFile" accept=".json,application/json" hidden>
         <input type="file" id="wardrobeZipFile" accept=".zip,application/zip" hidden>
       </div>
+      <section class="io-prompt-page" data-io-page="layout" hidden>
+        <div class="cfg-card io-prompt-card">
+          <div class="io-prompt-head">
+            <div>
+              <h4 id="importLayoutSummary" tabindex="-1"></h4>
+              <p id="importLayoutTarget" class="io-summary"></p>
+            </div>
+          </div>
+          <div class="test-bar io-prompt-foot">
+            <button type="button" class="btn sm ghost" data-ui="io-home">取消</button>
+            <div class="io-acts">
+              <button type="button" class="btn sm" id="importLayoutMerge" data-ui="choose-wardrobe-import-layout" data-layout="merge">合并到一个衣柜</button>
+              <button type="button" class="btn sm" data-ui="choose-wardrobe-import-layout" data-layout="split">按原衣柜分开导入</button>
+            </div>
+          </div>
+        </div>
+      </section>
       <section class="io-prompt-page" data-io-page="duplicates" hidden>
         <div class="cfg-card io-prompt-card">
           <div class="io-prompt-head">
@@ -6313,15 +6888,103 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   // 悬浮球
   /** 按 ID 获取当前实例 Shadow DOM 中的控件。 */
   const $ = id => sh.getElementById(id);
-  const fabWrap = $('fabWrap'), fabBall = $('fabBall'), fabMenu = $('fabMenu');
+  const fabWrap = $('fabWrap'), fabBall = $('fabBall'), fabToast = $('fabToast');
+  const narrowLayout = P.matchMedia('(max-width: 960px)');
+  const mobileLayout = P.matchMedia('(max-width: 600px)');
+  const touchInput = P.matchMedia('(pointer: coarse)');
+  /**
+   * 桌面端按需聚焦文本输入框，移动端或窄屏不主动呼出虚拟键盘。
+   * @param {HTMLElement|null|undefined} field 目标输入框。
+   * @param {boolean} [select] 是否同时全选内容。
+   * @returns {void}
+   */
+  const focusTextField = (field, select = false) => {
+    if (!field || touchInput.matches || narrowLayout.matches) return;
+    field.focus();
+    if (select) field.select?.();
+  };
+
   let pluginEnabled = readPluginEnabled(), dragState = null;
   let fabDragged = false;
+  let fabClickTimer, fabToastTimer;
+  let fabCurrentSize = settings.privacy.fabSize;
+  let fabCurrentEdgeSnap = settings.privacy.fabEdgeSnap;
 
-  /** 按可见状态更新悬浮菜单和展开状态，供指针、键盘及关闭面板时恢复焦点使用。 */
-  const setFabMenu = visible => {
-    fabMenu.hidden = !visible;
-    fabBall.setAttribute('aria-expanded', String(visible));
+  /** 读取已保存的悬浮球位置与贴边状态，不可用时返回空值使用默认位置。 */
+  const readFabPosition = () => {
+    try {
+      const saved = JSON.parse(P.localStorage.getItem(FAB_POS_KEY));
+      if (!saved || typeof saved !== 'object') return null;
+      const edge = saved.edge === 'left' || saved.edge === 'right' ? saved.edge : null;
+      const xRatio = Number.isFinite(saved.xRatio) ? Math.min(1, Math.max(0, saved.xRatio)) : 0;
+      const yRatio = Number.isFinite(saved.yRatio) ? Math.min(1, Math.max(0, saved.yRatio)) : null;
+      return yRatio === null ? null : { edge, xRatio, yRatio };
+    } catch {
+      return null;
+    }
   };
+  let fabPosition = readFabPosition();
+
+  /** 持久化悬浮球坐标比例与贴边状态，存储不可用时静默忽略。 */
+  const saveFabPosition = () => {
+    if (!fabPosition) return;
+    try {
+      P.localStorage.setItem(FAB_POS_KEY, JSON.stringify(fabPosition));
+    } catch {}
+  };
+
+  /**
+   * 在悬浮球旁显示简短状态提示，约 1.5 秒自动收起。
+   * @param {string} message 提示文字。
+   * @returns {void}
+   */
+  const showFabToast = message => {
+    clearTimeout(fabToastTimer);
+    fabToast.textContent = message;
+    fabToast.hidden = false;
+    fabToastTimer = setTimeout(() => {
+      fabToastTimer = undefined;
+      fabToast.hidden = true;
+      fabToast.textContent = '';
+    }, 1500);
+  };
+
+  /**
+   * 根据当前窗口尺寸、悬浮球大小与贴边设置应用坐标；默认未保存过位置时在左侧贴边或留边距。
+   * @param {number} [size] 当前悬浮球边长（px）。
+   * @param {boolean} [edgeSnap] 是否启用贴边吸附。
+   * @returns {void}
+   */
+  const applyFabPosition = (size = fabCurrentSize, edgeSnap = fabCurrentEdgeSnap) => {
+    fabCurrentSize = size;
+    fabCurrentEdgeSnap = edgeSnap;
+    const vw = P.innerWidth || 1024;
+    const vh = P.innerHeight || 768;
+    const maxY = Math.max(8, vh - size - 8);
+    const maxX = Math.max(8, vw - size - 8);
+    const defaultTop = Math.min(maxY, Math.max(8, vh - 120 - size));
+    const snap = fabPosition ? (edgeSnap ? fabPosition.edge : null) : (edgeSnap ? 'left' : null);
+    let left;
+    if (snap === 'left') left = -size / 2;
+    else if (snap === 'right') left = vw - size / 2;
+    else if (fabPosition) {
+      left = fabPosition.edge === 'left' ? 8 : fabPosition.edge === 'right' ? maxX
+        : Math.min(maxX, Math.max(8, Math.round(8 + fabPosition.xRatio * Math.max(0, maxX - 8))));
+    } else left = 18;
+    const top = fabPosition
+      ? Math.min(maxY, Math.max(8, Math.round(8 + fabPosition.yRatio * Math.max(0, maxY - 8))))
+      : defaultTop;
+    fabWrap.style.setProperty('--fab-left', `${left}px`);
+    fabWrap.style.setProperty('--fab-top', `${top}px`);
+    fabWrap.style.bottom = 'auto';
+    fabWrap.classList.toggle('snapped-left', snap === 'left');
+    fabWrap.classList.toggle('snapped-right', snap === 'right');
+    fabWrap.classList.toggle('right-side', snap === 'right' || (snap !== 'left' && left + size / 2 > vw / 2));
+  };
+  applyFabPosition();
+  P.addEventListener('resize', () => {
+    if (!dragState) applyFabPosition();
+  }, listenerOptions);
 
   /** 处理主按钮按下的指针事件，记录起点并捕获指针。 */
   fabBall.addEventListener('pointerdown', e => {
@@ -6331,8 +6994,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     dragState = { sx: e.clientX, sy: e.clientY, l: r.left, t: r.top, moved: false };
     fabBall.setPointerCapture(e.pointerId);
   }, listenerOptions);
+
   /**
-   * 根据移动事件计算边界内的位置，保留 5 像素的拖拽阈值。用独立样式变量记录坐标，供置顶预览临时覆盖。
+   * 拖拽期间自由跟随指针移动；仅在松手时由当前位置决定是否贴边吸附，不强制吸回。
    * @param {PointerEvent} e 当前拖动事件。
    * @returns {void}
    */
@@ -6341,30 +7005,84 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     const dx = e.clientX - dragState.sx, dy = e.clientY - dragState.sy;
     if (Math.hypot(dx, dy) > 5) dragState.moved = true;
     if (!dragState.moved) return;
-    const nl = Math.min(P.innerWidth - 52, Math.max(8, dragState.l + dx));
-    const nt = Math.min(P.innerHeight - 52, Math.max(8, dragState.t + dy));
+    const size = fabCurrentSize;
+    const vw = P.innerWidth || 1024;
+    const vh = P.innerHeight || 768;
+    const minL = fabCurrentEdgeSnap ? -size / 2 : 8;
+    const maxL = fabCurrentEdgeSnap ? vw - size / 2 : Math.max(8, vw - size - 8);
+    const nl = Math.min(maxL, Math.max(minL, dragState.l + dx));
+    const nt = Math.min(Math.max(8, vh - size - 8), Math.max(8, dragState.t + dy));
+    fabWrap.classList.add('dragging');
+    fabWrap.classList.remove('snapped-left', 'snapped-right');
     fabWrap.style.setProperty('--fab-left', `${nl}px`);
     fabWrap.style.setProperty('--fab-top', `${nt}px`);
     fabWrap.style.bottom = 'auto';
-    fabWrap.classList.toggle('right-side', nl > P.innerWidth / 2);
-  }, listenerOptions);
-  /** 捕获结束时记录是否拖动，下一次 click 据此忽略拖动产生的点击。 */
-  fabBall.addEventListener('lostpointercapture', () => {
-    fabDragged = Boolean(dragState?.moved);
-    dragState = null;
+    fabWrap.classList.toggle('right-side', nl + size / 2 > vw / 2);
   }, listenerOptions);
 
-  /** 原生 click 同时覆盖指针、键盘和辅助技术，拖拽结束时保持菜单不变。 */
-  fabBall.addEventListener('click', e => {
-    if (e.detail === 0 || !fabDragged) setFabMenu(fabMenu.hidden);
+  /** 捕获结束时保存位置：只有手动拖回左右边缘吸附区内才贴边，拖到屏内则停在松手处。 */
+  fabBall.addEventListener('lostpointercapture', () => {
+    const moved = Boolean(dragState?.moved);
+    fabDragged = moved;
+    dragState = null;
+    fabWrap.classList.remove('dragging');
+    if (!moved) return;
+    const r = fabWrap.getBoundingClientRect();
+    const size = fabCurrentSize;
+    const vw = P.innerWidth || 1024;
+    const vh = P.innerHeight || 768;
+    const snapZone = Math.max(16, size * 0.35);
+    const maxX = Math.max(8, vw - size - 8);
+    const maxY = Math.max(8, vh - size - 8);
+    let edge = null;
+    if (fabCurrentEdgeSnap) {
+      if (r.left <= snapZone) edge = 'left';
+      else if (r.left >= vw - size - snapZone) edge = 'right';
+    }
+    const clampedLeft = Math.min(maxX, Math.max(8, r.left));
+    const clampedTop = Math.min(maxY, Math.max(8, r.top));
+    fabPosition = {
+      edge,
+      xRatio: maxX > 8 ? (clampedLeft - 8) / (maxX - 8) : 0,
+      yRatio: maxY > 8 ? (clampedTop - 8) / (maxY - 8) : 0,
+    };
+    applyFabPosition();
+    saveFabPosition();
   }, listenerOptions);
+
+  /** 单击打开衣柜面板，双击切换插件开关；键盘激活直接打开面板，拖拽结束不误触。 */
+  fabBall.addEventListener('click', e => {
+    if (e.detail === 0) {
+      open(fabBall);
+      return;
+    }
+    if (fabDragged) {
+      fabDragged = false;
+      return;
+    }
+    if (fabClickTimer) {
+      clearTimeout(fabClickTimer);
+      fabClickTimer = undefined;
+      const saved = setPluginEnabled(!pluginEnabled);
+      showFabToast((pluginEnabled ? '衣柜插件已开启' : '衣柜插件已关闭') + (saved ? '' : '（仅本页生效）'));
+      return;
+    }
+    fabClickTimer = setTimeout(() => {
+      fabClickTimer = undefined;
+      open(fabBall);
+    }, 240);
+  }, listenerOptions);
+
+  listeners.signal.addEventListener('abort', () => {
+    clearTimeout(fabClickTimer);
+    clearTimeout(fabToastTimer);
+  }, { once: true });
 
   // 面板与搭配台
   const overlay = $('overlay'), panel = $('panel'), gwrap = $('gwrap'), gwrapBar = $('gwrapBar'), grid = $('grid');
-  const narrowLayout = P.matchMedia('(max-width: 960px)');
   const closePanelButton = panel.querySelector('[data-ui="close"]');
   const panelOpenNotice = $('panelOpenNotice');
-  const backButton = panel.querySelector('[data-ui="close-detail"]');
+  const backButton = $('inspBack');
   const addOutfitForm = $('addOutfitForm');
   const wardrobeSelect = $('wbSelect');
   const wardrobeDialog = $('modalWardrobeMgr');
@@ -6473,6 +7191,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!dialog || wardrobeOperationDialog) return;
     if (dialog.id === 'modalJailbreak' && !jailbreakForm.hidden) return showJailbreakList();
     if (dialog.id === 'modalInspectorLeave') inspectorLeaveAction = undefined;
+    // 关闭确认框也结束该次删除，避免重新打开分类管理时沿用旧行。
+    if (dialog.id === 'modalCatDeleteConfirm') pendingCategoryDeletion = undefined;
     if (dialog.id === 'modalPickAddWardrobe') startItemAfterWardrobeChoice = undefined;
     if (dialog.id === 'modalIO') {
       pendingImport = pendingExport = undefined;
@@ -6614,7 +7334,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   const makeStateSnapshot = ({
     items = [...ITEMS_BY_ID.values()], nextSettings = settings, wardrobes = [...WARDROBES.values()],
-    wardrobeGroups = [...WARDROBE_GROUPS.values()], nextWearSlots = wearSlots,
+    wardrobeGroups = [...WARDROBE_GROUPS.values()],
     keepPlaceholder = defaultWardrobeIsPlaceholder,
     pendingImageCleanup = extensionSettings[STORAGE_KEY]?.pendingImageCleanup ?? [], retiredImages,
   } = {}) => {
@@ -6626,10 +7346,43 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       pendingImageCleanup = [...pending];
     }
     return {
-      items, settings: nextSettings, wardrobeGroups, wearSlots: nextWearSlots,
+      items, settings: nextSettings, wardrobeGroups,
       wardrobes: keepPlaceholder && !items.length ? [] : wardrobes, pendingImageCleanup,
     };
   };
+
+  /**
+   * 移动服饰时补齐所用的分类，与库存和可选衣柜删除配置一并提交。
+   * @param {string} wardrobeId 目标衣柜 ID。
+   * @param {Iterable<string>} ids 待移动服饰 ID。
+   * @param {object} options 库存提交选项。
+   * @returns {boolean} 移动及分类是否保存成功。
+   */
+  function moveWardrobeItems(wardrobeId, ids, options) {
+    const bySource = new Map();
+    const itemIds = new Set(ids);
+    for (const id of itemIds) {
+      const item = ITEMS_BY_ID.get(id);
+      if (!item || item.wardrobeId === wardrobeId) continue;
+      if (!bySource.has(item.wardrobeId)) bySource.set(item.wardrobeId, createCategoryReferences());
+      addItemCategoryReferences(bySource.get(item.wardrobeId), item);
+    }
+    const base = getWardrobeCategories(wardrobeId);
+    let categories = base;
+    for (const [sourceId, refs] of bySource) categories = mergeWardrobeCategories(categories, getWardrobeCategories(sourceId), refs);
+    if (categories === base) return itemStore.moveItems(wardrobeId, itemIds, options);
+    const updated = { ...WARDROBES.get(wardrobeId), categories };
+    /** @param {object} record 移动后仍存在的衣柜。 @returns {object} 即将写入的衣柜记录。 */
+    const wardrobes = Array.from(options.changes?.wardrobes ?? WARDROBES.values(), record => record.id === wardrobeId ? updated : record);
+    return itemStore.moveItems(wardrobeId, itemIds, {
+      ...options, changes: { ...options.changes, wardrobes },
+      /** @returns {void} 库存刷新前发布目标衣柜的新选项。 */
+      onCommit() {
+        WARDROBES.set(wardrobeId, updated);
+        options.onCommit?.();
+      },
+    });
+  }
 
   /**
    * 将保存反馈显示在本次操作所在的面板或弹窗。
@@ -6708,19 +7461,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const diffItemDraft = (baseline, fields) => Object.fromEntries(
     Object.entries(fields).filter(([key, value]) => !equalBackupValue(baseline[key], value)),
   );
-
-  /**
-   * 将已提交的快捷状态合并进详情，保留用户尚未提交的归属或分类。
-   * @param {object} baseline 已保存字段的控件值。
-   * @param {{owner: string, category: string}} draft 当前归属和分类控件的值。
-   * @param {object} item 快捷操作后的单品。
-   * @returns {{baseline: object, owner: string, category: string}} 更新后的基准与控件值。
-   */
-  const mergeItemShortcut = (baseline, draft, item) => ({
-    baseline: { ...baseline, owner: item.owner, category: item.category },
-    owner: draft.owner === baseline.owner ? item.owner : draft.owner,
-    category: draft.category === baseline.category ? item.category : draft.category,
-  });
 
   /**
    * 统计引用被删单品的保留套装。
@@ -6888,18 +7628,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         for (const id of targets) {
           const item = current.get(id);
           if (!item) continue;
-          // 批量加入也要同步已勾选的卡；取消时只有实际移除候选才更新归属。
-          // 两边均未勾选时保留最后归属，避免卡片因退出候选而换页。
-          const owner = target && (nextEnabled || item[field])
-            ? getCandidateOwner(target === 'user' ? nextEnabled : item.equippedUser,
-              target === 'char' ? nextEnabled : item.equippedChar) || item.owner
-            : item.owner;
-          if (item[field] === nextEnabled && item.owner === owner) continue;
+          // 批量加入时，已经勾选的卡也使用同一组候选字段；收藏只更新自己的开关。
+          const patch = target ? itemCandidateFields(item.owner,
+            target === 'user' ? nextEnabled : item.equippedUser,
+            target === 'char' ? nextEnabled : item.equippedChar) : { fav: nextEnabled };
+          if (item[field] === nextEnabled && (!target || item.owner === patch.owner)) continue;
           if (next === current) next = new Map(current);
-          next.set(id, { ...item, [field]: nextEnabled, owner });
+          next.set(id, { ...item, ...patch });
         }
         return next;
-      }, { type: 'shortcut', ids: targets });
+      }, { type: target ? 'candidate' : 'shortcut', ids: targets });
     };
 
     /**
@@ -7303,9 +8041,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     for (const { id, name } of wardrobes) select.add(new P.Option(name, id));
   };
 
-  /** 同步衣柜下拉和存储统计。有组合时用不可选的小标题标明组合入口。 */
+  /** 同步衣柜下拉和存储统计。「所有衣柜」固定在最顶部，有组合时用不可选的小标题标明组合入口。 */
   const renderWardrobeOptions = () => {
     fillWardrobeOptions(wardrobeSelect, WARDROBES.values());
+    wardrobeSelect.add(new P.Option(ALL_WARDROBES_LABEL, ALL_WARDROBES_SCOPE), 0);
     if (WARDROBE_GROUPS.size) {
       // 将组合与单个衣柜放在同一层，避免浏览器给 optgroup 内的选项额外缩进。
       const heading = new P.Option(WARDROBE_GROUP_LABEL, '');
@@ -7398,7 +8137,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     clearModalToast(wardrobeDialog);
     wardrobeGroupForm.hidden = false;
     syncWardrobeGroupEmptyState();
-    wardrobeGroupName.focus();
+    focusTextField(wardrobeGroupName);
   };
 
   /** 收起当前组合编辑区，将焦点还给新建入口或切换页签按钮。 */
@@ -7417,21 +8156,22 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     wardrobeList.innerHTML = Array.from(WARDROBES.values(), wardrobe => wardrobeRowTpl(wardrobe, counts.get(wardrobe.id) ?? 0)).join('');
   };
 
-  /** 打开管理弹窗，同步衣柜和组合列表后聚焦新衣柜输入。 */
+  /** 打开管理弹窗，同步衣柜和组合列表，桌面端聚焦新衣柜输入，移动端不自动弹出键盘。 */
   const openWardrobeManager = () => {
     renderWardrobeList();
     wardrobeGroupForm.hidden = true;
     renderWardrobeGroups();
     switchWardrobeManagerTab('wardrobes');
     openModal('modalWardrobeMgr');
-    createName.focus();
+    focusTextField(createName);
   };
 
-  /** 保存一个新增或更新的衣柜。完整快照写入成功后才替换索引中的记录。 */
+  /** @param {object} wardrobe 新建或改名的衣柜。 @returns {boolean} 是否保留分类配置并保存成功。 */
   const saveWardrobe = wardrobe => {
-    const exists = WARDROBES.has(wardrobe.id);
+    const existing = WARDROBES.get(wardrobe.id);
+    wardrobe = { ...existing, ...wardrobe, categories: existing?.categories ?? DEFAULT_WARDROBE_CATEGORIES };
     const wardrobes = Array.from(WARDROBES.values(), current => current.id === wardrobe.id ? wardrobe : current);
-    if (!exists) wardrobes.push(wardrobe);
+    if (!existing) wardrobes.push(wardrobe);
     if (!persistState(wardrobeDialog, { wardrobes, keepPlaceholder: false })) return false;
     WARDROBES.set(wardrobe.id, wardrobe);
     renderWardrobeOptions();
@@ -7517,7 +8257,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       // 组合至少包含两个衣柜。保留有效组合的原 ID，让现有下拉选择仍可用。
       if (wardrobeIds.length >= 2) wardrobeGroups.push({ ...group, wardrobeIds });
     }
-    const resetSelection = wardrobeScope === wardrobeId || WARDROBE_GROUPS.get(wardrobeScope)?.wardrobeIds.includes(wardrobeId);
+    const resetSelection = wardrobeScope === wardrobeId || wardrobeScope === ALL_WARDROBES_SCOPE
+      || WARDROBE_GROUPS.get(wardrobeScope)?.wardrobeIds.includes(wardrobeId);
     const options = {
       dialog: wardrobeDeleteDialog, changes: { wardrobes, wardrobeGroups },
       /** @returns {void} 在库存发布前切换衣柜范围并清理失效的界面选择。 */
@@ -7525,7 +8266,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         WARDROBES.delete(wardrobeId);
         WARDROBE_GROUPS.clear();
         for (const group of wardrobeGroups) WARDROBE_GROUPS.set(group.id, group);
-        if (!WARDROBES.has(wardrobeScope) && !WARDROBE_GROUPS.has(wardrobeScope)) wardrobeScope = destinationId;
+        if (wardrobeScope !== ALL_WARDROBES_SCOPE && !WARDROBES.has(wardrobeScope) && !WARDROBE_GROUPS.has(wardrobeScope)) {
+          wardrobeScope = destinationId;
+        }
         if (resetSelection) {
           clearInspectorDraft();
           activeItemId = undefined;
@@ -7537,7 +8280,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       },
     };
     // 共用库存提交入口，避免只保存了衣柜删除却没有保存服饰或套装的变更。
-    const submitted = removeClothes ? itemStore.deleteItems(ids, options) : itemStore.moveItems(destinationId, ids, options);
+    const submitted = removeClothes ? itemStore.deleteItems(ids, options) : moveWardrobeItems(destinationId, ids, options);
     if (!submitted) return;
 
     const adjacent = row.nextElementSibling ?? row.previousElementSibling;
@@ -7617,44 +8360,68 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
   let startItemAfterWardrobeChoice;
 
+  /** @returns {string} 添加表单当前选中的实际衣柜 ID，待选择时为空。 */
+  function getAddCategoryWardrobeId() {
+    return isMultiWardrobeScope() ? $('addWardrobe').value : wardrobeScope;
+  }
+
+  /** @returns {void} 按实际目标更新添加表单，目标没有的旧值归入未指定。 */
+  function syncAddCategoryOptions() {
+    const wardrobeId = getAddCategoryWardrobeId();
+    const category = $('addCategory'), part = $('addWearSlot');
+    category.innerHTML = clothingCategoryOptionsTpl(category.value, wardrobeId ? getWardrobeCategories(wardrobeId).clothing : []);
+    const previous = part.value;
+    part.innerHTML = wardrobeId ? wearSlotOptionsTpl(wardrobeId) : '<option value="">未指定</option>';
+    part.value = previous;
+    if (part.selectedIndex < 0) part.selectedIndex = 0;
+    category.disabled = part.disabled = !wardrobeId;
+  }
+  $('addWardrobe').addEventListener('change', syncAddCategoryOptions, listenerOptions);
+
   /**
-   * 打开手动添加服饰表单并恢复草稿的图片预览，组合衣柜内可选择具体存放位置。
+   * 打开手动添加服饰表单并恢复草稿的图片预览，多衣柜范围（所有衣柜或组合衣柜）下可选择具体存放位置。
    * @returns {void}
    */
   const openAddOutfit = () => {
-    const group = WARDROBE_GROUPS.get(wardrobeScope);
+    const multi = isMultiWardrobeScope();
     const target = $('addWardrobe');
-    if (group) fillAddWardrobeOptions(target, group);
-    target.disabled = target.parentElement.hidden = !group;
+    if (multi) fillAddWardrobeOptions(target, scopeWardrobeIds());
+    target.disabled = target.parentElement.hidden = !multi;
+    syncAddCategoryOptions();
     $('addOwner').value = currentGalleryOwner();
     openModal('modalAddOutfit');
+    focusTextField($('addTitle'));
     if (addOutfitDialog.open) syncAddImagePreviews(true);
   };
 
   /**
-   * 为组合衣柜列出成员，仍可使用上次选过且属于本组合的衣柜。
+   * 为多衣柜范围列出可选成员；仅有一个真实衣柜时直接预选，多于一个时沿用上次仍有效的选择。
    * @param {HTMLSelectElement} target 当前弹窗的衣柜选项控件。
-   * @param {object} group 当前组合。
+   * @param {string[]} wardrobeIds 当前范围包含的衣柜 ID。
    * @returns {void}
    */
-  const fillAddWardrobeOptions = (target, group) => {
+  const fillAddWardrobeOptions = (target, wardrobeIds) => {
     const previous = target.value;
-    fillWardrobeOptions(target, group.wardrobeIds.map(id => WARDROBES.get(id)), '请选择衣柜');
-    if (group.wardrobeIds.includes(previous)) target.value = previous;
+    fillWardrobeOptions(target, wardrobeIds.map(id => WARDROBES.get(id)), wardrobeIds.length > 1 ? '请选择衣柜' : '');
+    if (wardrobeIds.includes(previous)) target.value = previous;
   };
 
   /**
-   * 从画廊粘贴时沿用直接添加，只有组合衣柜需要先选定成员。
+   * 从画廊粘贴时沿用直接添加，多衣柜范围含多个成员时需要先选定目标衣柜。
    * @param {(wardrobeId: string) => Promise<void>} start 选定目标衣柜后保存粘贴图片。
    * @returns {void}
    */
   const chooseWardrobeForPastedItem = start => {
-    const group = WARDROBE_GROUPS.get(wardrobeScope);
-    if (!group) {
+    if (!isMultiWardrobeScope()) {
       void start(wardrobeScope);
       return;
     }
-    fillAddWardrobeOptions($('pickAddWardrobe'), group);
+    const ids = scopeWardrobeIds();
+    if (ids.length === 1) {
+      void start(ids[0]);
+      return;
+    }
+    fillAddWardrobeOptions($('pickAddWardrobe'), ids);
     startItemAfterWardrobeChoice = start;
     openModal('modalPickAddWardrobe');
   };
@@ -7917,7 +8684,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       : availableApiPresetName(names, '新建 API 预设', 1);
     apiDraft.presets.push(preset);
     selectApiEditor(preset.id);
-    apiEditorFields.name.focus();
+    focusTextField(apiEditorFields.name);
   }
 
   /** 确认后移除当前草稿并修复场景绑定。 @returns {void} */
@@ -8213,6 +8980,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
   const settingsForm = $('settingsForm');
   const settingsFabVisible = $('settingsPreviewFabVisible');
+  const settingsFabEdgeSnap = $('settingsFabEdgeSnap');
   const settingsFabRange = $('settingsFabRange');
   const settingsFabNumber = $('settingsFabNumber');
   const settingsFabImage = $('settingsFabImage');
@@ -8224,6 +8992,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const sendExtraApi = settingsForm.elements.namedItem('sendExtraApi');
   const sendHistory = $('sendHistory');
   const sendSelectionPrompt = $('sendSelectionPrompt');
+  const extraApiOnlyRows = [...settingsForm.querySelectorAll('[data-extra-api-only]')];
   const HISTORY_DEPTH_INPUT = /^\d+$/;
   // 读写共用字段映射，顺序与页签中首次出现的位置一致。
   const roleTemplateFields = {
@@ -8260,9 +9029,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     return startField;
   };
 
-  /** 追加空白标签行并聚焦，便于继续用键盘填写。 @returns {void} */
+  /** 追加空白标签行，桌面端自动聚焦便于继续用键盘填写。 @returns {void} */
   addStoryTag.addEventListener('click', () => {
-    appendStoryTag().focus();
+    focusTextField(appendStoryTag());
   }, listenerOptions);
 
   /**
@@ -8282,16 +9051,17 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
   /**
    * 让已保存设置和实时预览写入同一悬浮球，避免视觉状态与草稿开关脱节。
-   * @param {{visible: boolean, size: number}} appearance 悬浮球的可见性和像素尺寸。
+   * @param {{visible: boolean, size: number, edgeSnap: boolean}} appearance 悬浮球的可见性、尺寸与贴边设置。
    * @returns {void}
    */
-  const applyFabAppearance = ({ visible, size }) => {
+  const applyFabAppearance = ({ visible, size, edgeSnap }) => {
     fabWrap.hidden = !visible;
     fabWrap.style.setProperty('--fab-size', `${size}px`);
+    applyFabPosition(size, edgeSnap);
   };
 
   /**
-   * 结束置顶并恢复已保存尺寸，保留仍由弹窗草稿决定的显隐状态。
+   * 结束置顶并恢复已保存尺寸与贴边状态，保留仍由弹窗草稿决定的显隐状态。
    * @returns {void}
    */
   const hideFabSizePreview = () => {
@@ -8302,7 +9072,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       fabWrap.style.removeProperty('--fab-preview-left');
       fabWrap.style.removeProperty('--fab-preview-top');
     }
-    applyFabAppearance({ visible: !fabWrap.hidden, size: settings.privacy.fabSize });
+    applyFabAppearance({ visible: !fabWrap.hidden, size: settings.privacy.fabSize, edgeSnap: settings.privacy.fabEdgeSnap });
   };
 
   /**
@@ -8312,21 +9082,25 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const previewFabSize = () => {
     const size = settingsFabRange.valueAsNumber;
     const visible = settingsFabVisible.classList.contains('on');
+    const edgeSnap = settingsFabEdgeSnap.classList.contains('on');
     settingsFabRange.setAttribute('aria-valuetext', `${size} 像素`);
     if (!visible) {
       hideFabSizePreview();
     } else if (!fabWrap.hasAttribute('popover')) {
       // 先恢复常规坐标再置顶，首次显示原先隐藏的球也能量到位置。
-      applyFabAppearance({ visible, size: settings.privacy.fabSize });
+      applyFabAppearance({ visible, size: settings.privacy.fabSize, edgeSnap });
       const { left, top } = fabWrap.getBoundingClientRect();
       fabWrap.style.setProperty('--fab-preview-left', `${left}px`);
       fabWrap.style.setProperty('--fab-preview-top', `${top}px`);
-      setFabMenu(false);
       fabWrap.inert = true;
       fabWrap.setAttribute('popover', 'manual');
       fabWrap.showPopover();
     }
-    applyFabAppearance({ visible, size });
+    applyFabAppearance({ visible, size, edgeSnap });
+    if (fabWrap.hasAttribute('popover')) {
+      fabWrap.style.setProperty('--fab-preview-left', fabWrap.style.getPropertyValue('--fab-left'));
+      fabWrap.style.setProperty('--fab-preview-top', fabWrap.style.getPropertyValue('--fab-top'));
+    }
   };
 
   /** 使用滑块修正数字框后再预览，使两种输入方式显示同一尺寸。 @returns {void} */
@@ -8431,7 +9205,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   const applySavedPrivacyAppearance = privacy => {
     hideFabSizePreview();
-    applyFabAppearance({ visible: privacy.fabVisible, size: privacy.fabSize });
+    applyFabAppearance({ visible: privacy.fabVisible, size: privacy.fabSize, edgeSnap: privacy.fabEdgeSnap });
     applyDisplay(privacy.blurR18, privacy.showTags);
     settingsFabImage.value = '';
     fabImageDraft = undefined;
@@ -8458,6 +9232,15 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     restoreSettingsPageButton.hidden = !WARDROBE_MODULE_BY_PANE.has(tab.dataset.pane);
   };
 
+  /** 按当前所选选装模式弱化仅在「额外 API 选装」下生效的设置项。 */
+  const syncSendModeUI = () => {
+    const inactive = sendExtraApi.value !== 'extra_api';
+    for (const row of extraApiOnlyRows) row.classList.toggle('is-inactive', inactive);
+  };
+  for (const radio of settingsForm.querySelectorAll('input[name="sendExtraApi"]')) {
+    radio.addEventListener('change', syncSendModeUI, listenerOptions);
+  }
+
   /**
    * 回填发送页控件，破限词由设置草稿单独管理。
    * @param {object} send 待显示的发送参数。
@@ -8468,6 +9251,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     sendPosition.value = send.position;
     sendContentType.value = send.contentType;
     sendExtraApi.value = send.extraApiMode;
+    syncSendModeUI();
     // 极大的已存整数也按十进制回填，保持与输入框的数字格式一致。
     sendHistory.value = BigInt(send.historyDepth).toString();
     sendSelectionPrompt.value = send.selectionPrompt;
@@ -8501,6 +9285,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   const fillPrivacySettings = privacy => {
     setSettingSwitch(settingsFabVisible, privacy.fabVisible);
+    setSettingSwitch(settingsFabEdgeSnap, privacy.fabEdgeSnap);
     setSettingSwitch(settingsBlurR18, privacy.blurR18);
     setSettingSwitch(settingsShowTags, privacy.showTags);
     settingsFabNumber.value = settingsFabRange.value = String(privacy.fabSize);
@@ -8651,6 +9436,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!isValidFabSizeDraft()) failSettingsField(settingsFabNumber, '请输入 32–96 之间的整数像素。');
     return {
       fabVisible, fabSize: settingsFabNumber.valueAsNumber, fabImage: settings.privacy.fabImage,
+      fabEdgeSnap: settingsFabEdgeSnap.classList.contains('on'),
       blurR18: settingsBlurR18.classList.contains('on'), showTags: settingsShowTags.classList.contains('on'),
     };
   };
@@ -8913,8 +9699,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     wardrobePresetDraft.set(id, { id, name, note: source.note, modules: source.modules });
     selectWardrobePreset(id);
     clearModalToast(settingsDialog);
-    wardrobePresetName.focus();
-    wardrobePresetName.select();
+    focusTextField(wardrobePresetName, true);
   };
 
   /**
@@ -9114,26 +9899,55 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   wardrobePresetExportWithKey.addEventListener('click', confirmWardrobePresetExport, listenerOptions);
   wardrobePresetExportWithoutKey.addEventListener('click', confirmWardrobePresetExport, listenerOptions);
 
+  const categorySection = $('categorySection');
   const categoryTablist = $('categoryTabs');
   const categoryButtons = Array.from(categoryTablist.children);
   const categoryManagerButton = $('openCategoryManager');
   const categoryManagerList = $('categoryManagerList');
   const categoryManagerRow = $('categoryManagerRow');
-  const categoryManagerEmpty = $('categoryManagerEmpty');
   const categorySelectAll = $('categorySelectAll');
   const categoryDeleteSelected = $('categoryDeleteSelected');
   const categoryDeleteLabel = categoryDeleteSelected.querySelector('span');
   const categoryAddForm = $('categoryAddForm');
   const categoryAddName = $('categoryAddName');
+  const categoryDialog = $('modalCatMgr');
+  const categoryDeleteDialog = $('modalCatDeleteConfirm');
+  categoryDeleteDialog.setAttribute('aria-describedby', 'categoryDeletePrompt');
+  const categorySave = $('categorySave');
   let activeCategoryTab = CATEGORY_TABS[0];
+  let categoryDraftWardrobeId;
+  let categoryDraftEntries = [];
+  let categoryDraftAliases;
+  let pendingCategoryDeletion;
+  let mobileCategoryExpanded = false;
+
+  /** @returns {void} 同步窄屏或移动端的分类区折叠态与两个页签的箭头方向。 */
+  const syncMobileCategoryCollapse = () => {
+    const collapsed = narrowLayout.matches && !mobileCategoryExpanded;
+    categorySection.classList.toggle('mobile-collapsed', collapsed);
+    categoryButtons.forEach((button, buttonIndex) => {
+      const open = !collapsed && activeCategoryTab === CATEGORY_TABS[buttonIndex];
+      button.classList.toggle('cat-open', open);
+      button.setAttribute('aria-expanded', String(open));
+    });
+  };
+  syncMobileCategoryCollapse();
+  narrowLayout.addEventListener('change', syncMobileCategoryCollapse, listenerOptions);
 
   /**
-   * 同步选中的 Tab、面板和右侧管理按钮，切换时清除原分类筛选。
+   * 同步选中的 Tab、面板和右侧管理按钮。窄屏下再次点击已展开页签可折叠，点击另一页签则切换并展开。
    * @param {number} index 要显示的 Tab 下标。
+   * @param {boolean} [toggleOnSame=false] 窄屏点击当前页签时是否切换展开/折叠。
    * @returns {void}
    */
-  const selectCategoryTab = index => {
-    if (activeCategoryTab === CATEGORY_TABS[index]) return;
+  const selectCategoryTab = (index, toggleOnSame = false) => {
+    if (activeCategoryTab === CATEGORY_TABS[index]) {
+      if (toggleOnSame && narrowLayout.matches) {
+        mobileCategoryExpanded = !mobileCategoryExpanded;
+        syncMobileCategoryCollapse();
+      }
+      return;
+    }
     activeCategoryTab = CATEGORY_TABS[index];
     categoryButtons.forEach((button, buttonIndex) => {
       const selected = index === buttonIndex;
@@ -9144,7 +9958,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     const label = `管理${activeCategoryTab.label}`;
     categoryManagerButton.title = label;
     categoryManagerButton.setAttribute('aria-label', label);
-    clearGalleryCategoryFilters();
+    if (narrowLayout.matches) mobileCategoryExpanded = true;
+    syncMobileCategoryCollapse();
   };
 
   /**
@@ -9154,7 +9969,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   categoryTablist.addEventListener('click', event => {
     const button = event.target.closest('[role="tab"]');
-    if (button) selectCategoryTab(categoryButtons.indexOf(button));
+    if (button) selectCategoryTab(categoryButtons.indexOf(button), true);
   }, listenerOptions);
 
   /**
@@ -9179,18 +9994,17 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   }, listenerOptions);
 
   /**
-   * 根据当前勾选数量同步全选、批量删除和空列表状态。
+   * 根据可删除分类的勾选数量同步全选和批量删除。
    * @returns {void}
    */
   const syncCategorySelection = () => {
     const count = categoryManagerList.querySelectorAll('.cat-mgr-check:checked').length;
-    const total = categoryManagerList.childElementCount;
+    const total = categoryManagerList.querySelectorAll('.cat-mgr-check:enabled').length;
     categorySelectAll.checked = total > 0 && count === total;
     categorySelectAll.indeterminate = count > 0 && count < total;
     categorySelectAll.disabled = total === 0;
     categoryDeleteSelected.disabled = count === 0;
     categoryDeleteLabel.textContent = count ? `删除所选 (${count})` : '删除所选';
-    categoryManagerEmpty.hidden = total > 0;
   };
 
   /**
@@ -9210,44 +10024,91 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * 创建独立的临时分类行，用原生表单控件保存本次打开时的草稿。
    * @param {string} name 分类名称。
    * @param {string} dot 色块的十六进制颜色。
-   * @param {string} [count] 服饰分类对应的现有数量文本。
+   * @param {string} [count] 当前画廊范围内的数量文本。
+   * @param {string} [original] 已保存分类的引用键，缺少时表示新增行。
    * @returns {HTMLLIElement} 可添加到管理列表的行。
    */
-  const createCategoryRow = (name, dot, count = '') => {
+  const createCategoryRow = (name, dot, count = '', original) => {
     const row = categoryManagerRow.content.firstElementChild.cloneNode(true);
     row.querySelector('.cat-mgr-color').value = dot;
     row.querySelector('.cat-mgr-name').defaultValue = name;
     row.querySelector('.cat-mgr-count').textContent = count;
     labelCategoryRow(row, name);
+    if (original !== undefined) row.dataset.original = original;
+    // 空键是引用被移走后的固定归类，不能参与全选、删除或改名。
+    if (original === '') {
+      for (const field of row.querySelectorAll('input,button')) field.disabled = true;
+    }
     return row;
   };
 
   /**
-   * 从当前 Tab 的分类和件数填充弹窗，预览编辑独立于画廊及服饰存档。
+   * 合并当前衣柜的配置和现有引用，件数覆盖该柜的所有归属页。
+   * @returns {{entries: object[], counts: Map<string,number>, aliases: Map<string,string>}} 分类行、件数及旧存档中带首尾空白的原始键。
+   */
+  const readClothingCategoryDraft = () => {
+    const entries = [...getWardrobeCategories(categoryDraftWardrobeId).clothing];
+    const names = new Set(entries.map(({ name }) => name));
+    const counts = new Map();
+    const aliases = new Map();
+    for (const { category, wardrobeId } of ITEMS_BY_ID.values()) {
+      if (wardrobeId !== categoryDraftWardrobeId) continue;
+      const name = category.trim();
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+      if (name === UNSPECIFIED_CATEGORY.name || name === 'ALL') continue;
+      if (isAdditionalClothingCategory(name, names)) {
+        entries.push({ name, dot: DEFAULT_CATEGORY_DOT });
+        names.add(name);
+      }
+      if (category !== name && names.has(name)) aliases.set(category, name);
+    }
+    return { entries, counts, aliases };
+  };
+
+  /**
+   * 填充服饰或部位分类草稿，固定项也展示实际归类件数。
    * @returns {void}
    */
-  const openCategoryManager = () => {
-    $('modalCatMgr-title').textContent = `${activeCategoryTab.label}管理`;
+  const populateCategoryManager = () => {
     const isClothing = activeCategoryTab.id === 'clothing';
-    const entries = isClothing ? CATEGORIES : currentPartCategories();
-    const countPrefix = isClothing ? 'galleryCategory' : 'galleryPart';
-    categoryManagerList.replaceChildren(...entries.map(({ name, dot }, index) => (
-      createCategoryRow(name, dot, `${$(`${countPrefix}${index}`).textContent} 件`)
-    )));
+    const { entries, counts, aliases } = isClothing ? readClothingCategoryDraft() : {
+      entries: getWardrobeCategories(categoryDraftWardrobeId).parts, counts: new Map(), aliases: undefined,
+    };
+    if (!isClothing) {
+      for (const { wardrobeId, wearSlot } of ITEMS_BY_ID.values()) {
+        if (wardrobeId === categoryDraftWardrobeId) counts.set(wearSlot, (counts.get(wearSlot) ?? 0) + 1);
+      }
+    }
+    categoryDraftEntries = entries;
+    categoryDraftAliases = aliases;
+    categoryManagerList.replaceChildren(...[UNSPECIFIED_CATEGORY, ...categoryDraftEntries].map(
+      /** @param {object} entry 已提交的分类。 @returns {HTMLLIElement} 带原始引用键的草稿行。 */
+      ({ id, name, dot }) => {
+        const key = id ?? name;
+        return createCategoryRow(name, dot, `${counts.get(key) ?? 0} 件`, key);
+      },
+    ));
     categoryAddForm.reset();
     syncCategorySelection();
+  };
+
+  /** @returns {void} 打开当前页签的管理弹窗，每次从最后一次成功保存的数据开始。 */
+  const openCategoryManager = () => {
+    if (!WARDROBES.has(wardrobeScope)) return;
+    categoryDraftWardrobeId = wardrobeScope;
+    $('modalCatMgr-title').textContent = `${activeCategoryTab.label}管理`;
+    populateCategoryManager();
     openModal('modalCatMgr');
   };
 
   /**
-   * 提交行内改名；空名称恢复到最近的有效名称，避免列表出现无法识别的条目。
+   * 提交行内输入到草稿。保留空白错误，让统一保存校验能定位该输入框。
    * @param {HTMLInputElement} field 正在编辑的分类名称字段。
    * @returns {void}
    */
   const commitCategoryName = field => {
-    field.value = field.value.trim() || field.defaultValue;
-    field.defaultValue = field.value;
-    labelCategoryRow(field.closest('li'), field.value);
+    field.value = field.value.trim();
+    labelCategoryRow(field.closest('li'), field.value || field.defaultValue);
   };
 
   /**
@@ -9273,18 +10134,53 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   }, listenerOptions);
 
   /**
-   * 删除一条预览行，并把焦点移到相邻行或新增输入框。
+   * 记录本次要删除的草稿行，确认前保留列表内容和勾选。
+   * @param {HTMLLIElement[]} rows 本次点击指定的分类行。
+   * @param {HTMLButtonElement} trigger 发起删除的按钮，关闭确认框后由浏览器恢复焦点。
+   * @returns {void}
+   */
+  const openCategoryDeleteConfirmation = (rows, trigger) => {
+    if (!rows.length) return;
+    const bulk = trigger === categoryDeleteSelected;
+    const label = activeCategoryTab.label;
+    let target = `选中的 ${rows.length} 个${label}`;
+    if (!bulk) {
+      const name = rows[0].querySelector('.cat-mgr-name');
+      target = `「${name.value.trim() || name.defaultValue}」`;
+    }
+    $('categoryDeletePrompt').textContent = `确定删除${target}？保存后，关联服饰的${label}将设为「未指定」。`;
+    pendingCategoryDeletion = { rows, bulk };
+    // 有些浏览器点击按钮时不会聚焦，打开确认框前记下正确的焦点位置。
+    trigger.focus({ preventScroll: true });
+    openModal('modalCatDeleteConfirm');
+  };
+
+  /** @returns {void} 确认后移除草稿行，并把焦点移到仍然可用的分类控件。 */
+  const confirmCategoryDeletion = () => {
+    if (!categoryDeleteDialog.open || !pendingCategoryDeletion) return;
+    const { rows, bulk } = pendingCategoryDeletion;
+    const first = rows[0];
+    const neighbor = first.nextElementSibling ?? first.previousElementSibling;
+    closeModal(categoryDeleteDialog);
+    for (const row of rows) row.remove();
+    clearModalToast(categoryDialog);
+    syncCategorySelection();
+    // 固定的「未指定」不可删除，跳过它并沿用移动端的输入框聚焦规则。
+    const nextControl = bulk ? categoryManagerList.querySelector('.cat-mgr-check:enabled')
+      : neighbor?.querySelector('[data-category-delete]:enabled');
+    if (nextControl) nextControl.focus();
+    else focusTextField(categoryAddName);
+  };
+
+  /**
+   * 打开单项删除确认，固定分类的禁用按钮不能成为删除目标。
    * @param {MouseEvent} event 管理列表内的点击。
    * @returns {void}
    */
   categoryManagerList.addEventListener('click', event => {
     const button = event.target.closest('[data-category-delete]');
-    if (!button) return;
-    const row = button.closest('li');
-    const next = row.nextElementSibling ?? row.previousElementSibling;
-    row.remove();
-    syncCategorySelection();
-    (next?.querySelector('[data-category-delete]') ?? categoryAddName).focus();
+    if (!button || button.disabled) return;
+    openCategoryDeleteConfirmation([button.closest('li')], button);
   }, listenerOptions);
 
   /**
@@ -9292,20 +10188,37 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @returns {void}
    */
   categorySelectAll.addEventListener('change', () => {
-    for (const check of categoryManagerList.querySelectorAll('.cat-mgr-check')) check.checked = categorySelectAll.checked;
+    for (const check of categoryManagerList.querySelectorAll('.cat-mgr-check:enabled')) check.checked = categorySelectAll.checked;
     syncCategorySelection();
   }, listenerOptions);
 
   /**
-   * 一次移除已选中的预览行，更新选择状态前先移开即将禁用的按钮焦点。
+   * 为当前勾选的草稿行打开一次批量删除确认。
    * @returns {void}
    */
   categoryDeleteSelected.addEventListener('click', () => {
-    for (const check of categoryManagerList.querySelectorAll('.cat-mgr-check:checked')) check.closest('li').remove();
-    const next = categoryManagerList.querySelector('.cat-mgr-check') ?? categoryAddName;
-    next.focus();
-    syncCategorySelection();
+    const rows = Array.from(categoryManagerList.querySelectorAll('.cat-mgr-check:checked'),
+      /** @param {HTMLInputElement} check 被勾选的分类复选框。 @returns {HTMLLIElement} 待确认的草稿行。 */
+      check => check.closest('li'));
+    openCategoryDeleteConfirmation(rows, categoryDeleteSelected);
   }, listenerOptions);
+
+  /**
+   * 在表单入口检查显示名称和存档键，防止新部位被旧存档的别名规则重解释。
+   * @param {string} name 已去除首尾空白的草稿名称。
+   * @param {Set<string>} names 本次已经收集的名称。
+   * @param {string} [original] 本行原始部位键。
+   * @returns {string} 输入无效时要显示的错误，空字符串表示可以提交。
+   */
+  const categoryNameError = (name, names, original) => {
+    if (!name) return '请输入分类名称。';
+    if (names.has(name)) return '分类名称已存在。';
+    if (name === UNSPECIFIED_CATEGORY.name || name === '待整理'
+      || (activeCategoryTab.id === 'clothing' ? name === 'ALL' : !PART_LABELS.has(original) && !isCustomWearSlotName(name))) {
+      return '请选择其他名称，此名称已保留。';
+    }
+    return '';
+  };
 
   /**
    * 通过表单提交新增预览分类，允许键盘回车，避免用空白生成无名条目。
@@ -9315,17 +10228,115 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   categoryAddForm.addEventListener('submit', event => {
     event.preventDefault();
     const name = categoryAddName.value.trim();
-    if (!name) {
-      categoryAddName.value = '';
-      categoryAddName.reportValidity();
-      return;
-    }
-    const row = createCategoryRow(name, CATEGORIES[0].dot);
+    const names = new Set(Array.from(categoryManagerList.querySelectorAll('.cat-mgr-name:enabled'), field => field.value.trim()));
+    const error = categoryNameError(name, names);
+    if (error) return showModalError(categoryDialog, error, categoryAddName);
+    const row = createCategoryRow(name, DEFAULT_CATEGORY_DOT, '0 件');
     categoryManagerList.append(row);
+    clearModalToast(categoryDialog);
     categoryAddForm.reset();
     syncCategorySelection();
-    row.querySelector('.cat-mgr-name').focus();
+    focusTextField(row.querySelector('.cat-mgr-name'));
   }, listenerOptions);
+
+  /**
+   * 读取整份已编辑列表，以原始引用键计算一次性映射，支持在同一次保存中交换分类名。
+   * @returns {{entries: object[], replacements: Map<string,string>}|undefined} 可提交的分类和迁移，校验失败返回 undefined。
+   */
+  const readCategoryDraft = () => {
+    const isClothing = activeCategoryTab.id === 'clothing';
+    const entries = [];
+    const names = new Set();
+    // 已有行如果在草稿里不再出现，引用就转入空键所代表的「未指定」。
+    const replacements = new Map(categoryDraftEntries.map(({ id, name }) => [id ?? name, '']));
+    const fields = [...categoryManagerList.querySelectorAll('.cat-mgr-name:enabled')];
+    if (categoryAddName.value) fields.push(categoryAddName);
+    for (const field of fields) {
+      const row = field.closest('.cat-mgr-row');
+      const original = row?.dataset.original;
+      const name = field.value.trim();
+      const error = categoryNameError(name, names, original);
+      if (error) {
+        showModalError(categoryDialog, error, field);
+        return;
+      }
+      names.add(name);
+      const dot = row?.querySelector('.cat-mgr-color').value ?? DEFAULT_CATEGORY_DOT;
+      const id = !isClothing && PART_LABELS.has(original) ? original : name;
+      entries.push(isClothing ? { name, dot } : { id, name, dot });
+      if (original !== undefined) {
+        if (original === id) replacements.delete(original);
+        else replacements.set(original, id);
+      }
+    }
+    if (categoryDraftAliases) {
+      // 同名记录在草稿中只有一行，保存时用原始键迁移带空白的库存和表单引用。
+      for (const [original, name] of categoryDraftAliases) replacements.set(original, replacements.get(name) ?? name);
+    }
+    return { entries, replacements };
+  };
+
+  /**
+   * 只迁移当前衣柜的服饰和拆分部位，即使其他衣柜也使用了相同的键。
+   * @param {Iterable<object>} items 已提交的库存。
+   * @param {'category'|'wearSlot'} field 被管理的服饰字段。
+   * @param {Map<string,string>} replacements 旧键到新键，空字符串代表未指定。
+   * @returns {Array<[string,object]>} 可和分类列表一同写入的服饰补丁。
+   */
+  const categoryItemPatches = (items, field, replacements) => {
+    const patches = [];
+    if (!replacements.size) return patches;
+    for (const item of items) {
+      if (item.wardrobeId !== categoryDraftWardrobeId) continue;
+      const value = replacements.get(item[field]);
+      const parts = field === 'wearSlot' ? item.extra.outfitSplitParts : undefined;
+      let nextParts;
+      if (parts) {
+        for (const [index, part] of parts.entries()) {
+          const slot = replacements.get(part.slot);
+          if (slot === undefined) continue;
+          // 首次命中才复制拆分列表，绝大多数未受影响的记录沿用原数据。
+          nextParts ??= parts.slice();
+          nextParts[index] = { ...part, slot };
+        }
+      }
+      if (value === undefined && !nextParts) continue;
+      const patch = value === undefined ? {} : { [field]: value };
+      if (nextParts) patch.extra = { ...item.extra, outfitSplitParts: nextParts };
+      patches.push([item.id, patch]);
+    }
+    return patches;
+  };
+
+  /** @returns {void} 保存当前分类及引用，写入失败时保留全部输入和预览行。 */
+  const saveCategoryManager = () => {
+    const wardrobeId = categoryDraftWardrobeId;
+    const current = WARDROBES.get(wardrobeId);
+    if (!current) return;
+    const draft = readCategoryDraft();
+    if (!draft) return;
+    const { entries, replacements } = draft;
+    const isClothing = activeCategoryTab.id === 'clothing';
+    const field = isClothing ? 'category' : 'wearSlot';
+    const categories = { ...getWardrobeCategories(wardrobeId), [isClothing ? 'clothing' : 'parts']: entries };
+    const updated = { ...current, categories };
+    /** @param {object} record 已提交的衣柜。 @returns {object} 本次保存中的衣柜记录。 */
+    const wardrobes = Array.from(WARDROBES.values(), record => record.id === wardrobeId ? updated : record);
+    const patches = categoryItemPatches(ITEMS_BY_ID.values(), field, replacements);
+    if (!itemStore.updateItems(patches, {
+      dialog: categoryDialog,
+      changes: { wardrobes, keepPlaceholder: false },
+      /** @returns {void} 在库存订阅刷新前发布分类和草稿的新值。 */
+      onCommit() {
+        WARDROBES.set(wardrobeId, updated);
+        defaultWardrobeIsPlaceholder = false;
+        syncCategoryForms(wardrobeId, field, replacements);
+      },
+    })) return;
+    populateCategoryManager();
+    showModalToast(categoryDialog, '已保存', 'success');
+  };
+  categorySave.addEventListener('click', saveCategoryManager, listenerOptions);
 
   const batchIds = new Set();
   const batchCategory = $('batchCategory');
@@ -9333,6 +10344,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const batchUser = gwrapBar.querySelector('[data-ui="batch-owner-user"]');
   const batchChar = gwrapBar.querySelector('[data-ui="batch-owner-char"]');
   const batchFavorite = gwrapBar.querySelector('[data-ui="batch-fav"]');
+  let renderedBatchCategories;
 
   /**
    * 把选中的服饰状态反映到批量按钮，部分选中时保留混合状态。
@@ -9352,16 +10364,27 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   const syncBatchControls = () => {
     let user = 0, char = 0, favorite = 0;
+    const wardrobeIds = new Set();
     for (const id of batchIds) {
       const item = visibleItems.get(id);
+      wardrobeIds.add(item.wardrobeId);
       if (item.equippedUser) user++;
       if (item.equippedChar) char++;
       if (item.fav) favorite++;
     }
     const total = batchIds.size;
+    const options = batchCategoryOptionsTpl(commonClothingCategories(wardrobeIds));
+    if (options !== renderedBatchCategories) {
+      const previous = batchCategory.selectedIndex > 0 ? batchCategory.value : undefined;
+      batchCategory.innerHTML = renderedBatchCategories = options;
+      if (previous !== undefined) {
+        const index = Array.from(batchCategory.options).findIndex((option, index) => index > 0 && option.value === previous);
+        batchCategory.selectedIndex = Math.max(index, 0);
+      }
+    }
     $('batchCount').textContent = String(total);
     $('btnBatchMove').disabled = batchCategory.disabled = total === 0;
-    if (!total) batchCategory.value = '';
+    if (!total) batchCategory.selectedIndex = 0;
     syncBatchCategoryApply();
     setBatchPressed(batchUser, user, total);
     setBatchPressed(batchChar, char, total);
@@ -9373,7 +10396,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @returns {void}
    */
   const syncBatchCategoryApply = () => {
-    batchCategoryApply.disabled = batchCategory.disabled || !batchCategory.value;
+    // 空值是可提交的「未指定」，只有第一个占位选项不代表分类。
+    batchCategoryApply.disabled = batchCategory.disabled || batchCategory.selectedIndex <= 0;
   };
   batchCategory.addEventListener('change', syncBatchCategoryApply, listenerOptions);
 
@@ -9385,7 +10409,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   $('batchCategoryForm').addEventListener('submit', event => {
     event.preventDefault();
     const category = batchCategory.value;
-    if (!category || !batchIds.size) return;
+    if (batchCategory.selectedIndex <= 0 || !batchIds.size) return;
     const patch = { category };
     const patches = [];
     for (const id of batchIds) {
@@ -9395,7 +10419,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       if (!itemStore.updateItems(patches, { type: 'shortcut', ids: batchIds })) return;
       showPanelNotice(`已更新 ${patches.length} 件服饰的分类。`);
     }
-    batchCategory.value = '';
+    batchCategory.selectedIndex = 0;
     batchCategory.focus();
     syncBatchCategoryApply();
   }, listenerOptions);
@@ -9805,10 +10829,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   }
 
   /**
-   * 切换主题时以该选项原有的配色重建预览。
+   * 切换已保存主题时直接保存并生效；导入的临时主题仍需点击「保存并应用」确认保存。
    * @returns {void}
    */
-  const changeThemeSelection = () => selectThemePreview(themeSelect.value);
+  const changeThemeSelection = () => {
+    const id = themeSelect.value;
+    selectThemePreview(id);
+    if (id === themeDraft.importedId || id === settings.theme.activeId) return;
+    const nextSettings = { ...settings, theme: { ...settings.theme, activeId: id } };
+    if (persistState(themeDialog, { nextSettings })) settings = nextSettings;
+  };
 
   /**
    * 主按钮和名称字段的回车都保存当前主题，另存使用独立按钮。
@@ -9911,7 +10941,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     jailbreakForm.hidden = jailbreakFooter.hidden = false;
     jailbreakDelete.hidden = !prompt;
     jailbreakBodyScroll.scrollTop = 0;
-    jailbreakTitle.focus();
+    focusTextField(jailbreakTitle);
   };
 
   /**
@@ -10005,6 +11035,20 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     closeModal(jailbreakDeleteDialog);
     showJailbreakList();
   }, listenerOptions);
+  let matrixSavedOwner;
+
+  /** @returns {object[]} 原卡所属衣柜的分类，或未选目标时当前范围的共同分类。 */
+  function matrixCategoryChoices() {
+    const saved = ITEMS_BY_ID.get(matrixOutfitId);
+    return saved ? getWardrobeCategories(saved.wardrobeId).clothing : commonClothingCategories(scopeWardrobeIds());
+  }
+
+  /** @param {string} [value] 当前或已迁移的类别。 @returns {void} 更新搭配台基础属性选择。 */
+  function syncMatrixCategoryOptions(value = $('matrixCategory').value) {
+    const field = $('matrixCategory');
+    field.innerHTML = clothingCategoryOptionsTpl(value, matrixCategoryChoices());
+    if (ITEMS_BY_ID.has(matrixOutfitId)) setInspectorSelect(field, value);
+  }
 
   /** 同步槽位卡片、已装备明细和套装描述，三处使用同一次槽位遍历的结果。 */
   const renderMatrixUI = () => {
@@ -10147,6 +11191,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const resetMatrixDraft = () => {
     setDefaultMatrixSlots(false);
     matrixOutfitId = undefined;
+    matrixSavedOwner = undefined;
     matrixDescriptionEdited = false;
     for (const field of matrixDraftFields) {
       const value = matrixFieldDefault(field);
@@ -10182,7 +11227,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     const input = $('matrixSlotName');
     input.value = slot?.name ?? '';
     openModal('modalMatrixSlotName');
-    input.select();
+    focusTextField(input, true);
   };
 
   /** 接收名称表单提交。新槽位使用独立 ID，同名槽位仍能分别操作。 */
@@ -10243,8 +11288,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         SLOTS_BY_ID.set(slot.id, { ...slot, itemId: resolveMatrixItemId(slot.itemId) });
       }
       $('matrixTitle').value = item.title;
-      setInspectorSelect($('matrixOwner'), item.owner);
-      setInspectorSelect($('matrixCategory'), item.category);
+      matrixSavedOwner = item.owner;
+      setInspectorSelect($('matrixOwner'), matrixSavedOwner);
+      syncMatrixCategoryOptions(item.category);
       setRatingPicker($('matrixRatingPicker'), VALID_RATINGS.has(item.rating) ? item.rating : DEFAULT_FORM_RATING);
       $('matrixFront').value = itemImageUrl(item, '正面视图');
       $('matrixBack').value = itemImageUrl(item, '背面视图');
@@ -10262,24 +11308,46 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     $('matrixHeadTitle').focus();
   };
 
+  /** 跟随库存中已提交的归属，保留搭配台手动选过的值。 @returns {void} */
+  const syncMatrixSavedOwner = () => {
+    const item = ITEMS_BY_ID.get(matrixOutfitId);
+    if (!item || item.owner === matrixSavedOwner) return;
+    const field = $('matrixOwner');
+    // 以打开的套装为准，切换衣柜后它可能已不在画廊当前范围里。
+    if (field.value === matrixSavedOwner) setInspectorSelect(field, item.owner);
+    matrixSavedOwner = item.owner;
+  };
+
   /** 普通衣柜首次直接保存，更新原卡或需要选定衣柜时打开保存表单。 */
   const openMatrixSave = () => {
     if (!validateMatrixBasics()) return;
     const existing = ITEMS_BY_ID.get(matrixOutfitId);
-    const group = WARDROBE_GROUPS.get(wardrobeScope);
-    if (!existing && !group) {
-      saveMatrixOutfit(wardrobeScope);
+    const multi = isMultiWardrobeScope();
+    const ids = multi ? scopeWardrobeIds() : [wardrobeScope];
+    if (!existing && (!multi || ids.length === 1)) {
+      saveMatrixOutfit(ids[0]);
       return;
     }
     const target = $('matrixSaveWardrobe');
-    if (group) fillWardrobeOptions(target, group.wardrobeIds.map(id => WARDROBES.get(id)), '请选择衣柜');
-    target.disabled = target.parentElement.hidden = !group;
+    if (multi) fillWardrobeOptions(target, ids.map(id => WARDROBES.get(id)), ids.length > 1 ? '请选择衣柜' : '');
+    target.disabled = target.parentElement.hidden = !multi;
+    syncMatrixSaveCategory($('matrixCategory').value);
     $('matrixSaveTitle').textContent = $('matrixTitle').value.trim();
     $('matrixUpdateCard').hidden = !existing;
     $('modalMatrixSave-title').textContent = existing ? '保存套装卡片' : '选择存放衣柜';
     $('matrixNewCard').textContent = existing ? '另存新卡片' : '保存';
     openModal('modalMatrixSave');
   };
+
+  /** @param {string} value 当前选择。 @returns {void} 显示另存目标可用的分类，更新原卡仍由原卡表单决定。 */
+  function syncMatrixSaveCategory(value) {
+    const field = $('matrixSaveCategory');
+    const wardrobeId = isMultiWardrobeScope() ? $('matrixSaveWardrobe').value : wardrobeScope;
+    field.disabled = field.parentElement.hidden = !wardrobeId;
+    field.innerHTML = clothingCategoryOptionsTpl(value, wardrobeId ? getWardrobeCategories(wardrobeId).clothing : []);
+  }
+  /** @returns {void} 切换另存衣柜时保留目标仍具备的分类。 */
+  $('matrixSaveWardrobe').addEventListener('change', () => syncMatrixSaveCategory($('matrixSaveCategory').value), listenerOptions);
 
   /** 检查套装名称和图片链接。失败时回到基础属性并定位字段，返回是否可继续保存。 */
   const validateMatrixBasics = () => {
@@ -10327,18 +11395,19 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   });
 
   /**
-   * 直接提交原卡更新或另存的套装，成功后立即重绘。
+   * 提交原卡更新或另存的套装，已有候选的原卡改归属时同步两个候选池。
    * @param {string} wardrobeId 要保存到的衣柜。
-   * @param {{existing?: object, dialog?: HTMLDialogElement|null}} [options] 原卡及发起保存的弹窗。
+   * @param {{existing?: object, dialog?: HTMLDialogElement|null, category?: string}} [options] 原卡、发起弹窗或另存目标分类。
    * @returns {void}
    */
-  const saveMatrixOutfit = (wardrobeId, { existing, dialog = null } = {}) => {
+  const saveMatrixOutfit = (wardrobeId, { existing, dialog = null, category } = {}) => {
     cancelVisionGeneration('matrix');
     const { frontUrl, backUrl, ...fields } = readMatrixProperties();
     const id = existing?.id ?? createId('WD-');
     const patch = {
       wardrobeId,
       ...fields,
+      category: category ?? fields.category,
       extra: {
         ...existing?.extra,
         frontUrl,
@@ -10350,12 +11419,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         },
       },
     };
+    if (existing && (existing.equippedUser || existing.equippedChar) && fields.owner !== existing.owner) {
+      Object.assign(patch, candidateSelectionFields(existing.owner, fields.owner));
+    }
     const options = {
       dialog,
-      /** 保证订阅重绘套装列表时使用刚提交的套装 ID。 */
+      /** @returns {void} 在订阅重绘前同步新卡和刚提交的目的地分类。 */
       onCommit: () => {
         if (matrixOutfitId !== id) resetWorkshopPreview('matrix');
         activeItemId = matrixOutfitId = id;
+        syncMatrixCategoryOptions(patch.category);
       },
     };
     const submitted = existing
@@ -10371,14 +11444,14 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     event.preventDefault();
     if (!pluginEnabled) return;
     const existing = event.submitter?.value === 'update' ? ITEMS_BY_ID.get(matrixOutfitId) : undefined;
-    const group = WARDROBE_GROUPS.get(wardrobeScope);
+    const multi = isMultiWardrobeScope();
     const target = $('matrixSaveWardrobe');
-    const wardrobeId = existing?.wardrobeId ?? (group ? target.value : wardrobeScope);
-    if (!existing && group && !group.wardrobeIds.includes(wardrobeId)) {
+    const wardrobeId = existing?.wardrobeId ?? (multi ? target.value : wardrobeScope);
+    if (!existing && multi && !scopeWardrobeIds().includes(wardrobeId)) {
       showModalError(matrixSaveDialog, '请选择存放新卡片的衣柜。', target);
       return;
     }
-    saveMatrixOutfit(wardrobeId, { existing, dialog: matrixSaveDialog });
+    saveMatrixOutfit(wardrobeId, { existing, dialog: matrixSaveDialog, category: existing ? undefined : $('matrixSaveCategory').value });
   }, listenerOptions);
 
   /** 将预览字段复制到剪贴板，失败时选中文字以便手动复制。 */
@@ -10408,7 +11481,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       // 双人通用的单品应同时出现在两种可穿戴归属下。
       if (pickerFilterOwner === 'user' && it.owner !== 'User' && it.owner !== 'both') continue;
       if (pickerFilterOwner === 'char' && it.owner !== 'Char' && it.owner !== 'both') continue;
-      if (pickerFilterCat !== 'ALL' && it.category !== pickerFilterCat) continue;
+      if (pickerFilterCat !== 'ALL' && (it.category.trim() || '') !== pickerFilterCat) continue;
       if (q && !`${it.title} ${it.category} ${it.tags.join(' ')}`.toLowerCase().includes(q)) continue;
       const isEq = currentItemId === it.id;
       const source = showWardrobe ? escapeHTML(WARDROBES.get(it.wardrobeId).name) : '';
@@ -10430,6 +11503,20 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       || '<div style="grid-column:1/-1;padding:36px;text-align:center;color:var(--z500)">没有找到匹配的服饰。</div>';
   };
 
+  /** @returns {void} 按选衣范围更新分类条，来源变化时保留仍然有效的筛选。 */
+  const renderSlotPickerCategories = () => {
+    const entries = pickerWardrobe.value ? getWardrobeCategories(pickerWardrobe.value).clothing : mergeCategoryChoices(WARDROBES.keys(), 'clothing');
+    if (pickerFilterCat && pickerFilterCat !== 'ALL' && !entries.some(({ name }) => name === pickerFilterCat)) pickerFilterCat = 'ALL';
+    $('pickerCatBar').innerHTML = `<button type="button" class="tag-pill${pickerFilterCat === 'ALL' ? ' on' : ''}" data-ui="picker-cat" data-cat="ALL">全部分类</button>`
+      + [UNSPECIFIED_CATEGORY, ...entries].map(
+        /** @param {object} entry 当前范围的分类。 @returns {string} 选衣筛选按钮。 */
+        ({ id, name, dot }) => {
+          const value = id ?? name;
+          return `<button type="button" class="tag-pill${pickerFilterCat === value ? ' on' : ''}" data-ui="picker-cat" data-cat="${escapeHTML(value)}"><i style="display:inline-block;width:6px;height:6px;border-radius:50%;background:${dot};margin-right:4px"></i>${escapeHTML(name)}</button>`;
+        },
+      ).join('');
+  };
+
   /** 按槽位 ID 打开选衣弹窗，沿用仍可用的衣柜筛选，默认展示所有衣柜。 */
   const openSlotPicker = slotId => {
     currentSlotId = slotId;
@@ -10441,6 +11528,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     fillWardrobeOptions(pickerWardrobe, WARDROBES.values(), '全部衣柜');
     pickerWardrobe.hidden = WARDROBES.size === 1;
     if (!pickerWardrobe.hidden && WARDROBES.has(previousWardrobe)) pickerWardrobe.value = previousWardrobe;
+    renderSlotPickerCategories();
     openModal('modalSlotPicker');
     // 与主面板一样，候选卡片在原生对话框完成聚焦后再参与布局。
     renderSlotPickerGrid();
@@ -10448,15 +11536,19 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
   // 搜索与衣柜筛选共用候选渲染，切换衣柜时继续应用现有关键词和分类。
   $('pickerSearch').addEventListener('input', renderSlotPickerGrid, listenerOptions);
-  pickerWardrobe.addEventListener('change', renderSlotPickerGrid, listenerOptions);
+  /** @returns {void} 来源衣柜改变时同步分类与结果。 */
+  pickerWardrobe.addEventListener('change', () => {
+    renderSlotPickerCategories();
+    renderSlotPickerGrid();
+  }, listenerOptions);
 
   const inspector = $('galleryInspector');
-  const inspectorToggle = $('inspToggle');
   const inspectorContent = $('inspContent');
   const inspectorImages = [$('inspImgFront'), $('inspImgBack')];
   const inspectorLinks = new Map(Array.from(inspector.querySelectorAll('[data-image-link]'), field => [field.dataset.imageLink, field]));
+  const inspectorOwner = $('inspOwner');
   const inspectorFields = new Map([
-    ['title', $('inspTitle')], ['owner', $('inspOwner')], ['category', $('inspCat')],
+    ['title', $('inspTitle')], ['category', $('inspCat')],
     ['wearSlot', $('inspWearSlot')], ['desc', $('inspDesc')],
   ]);
   const inspectorRating = $('inspRatingPicker');
@@ -10472,15 +11564,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const INSPECTOR_IMAGE_EXTENSION = /\.(?:jpe?g|png|webp|gif)$/i;
   let inspectorDraft;
   let inspectorLeaveAction;
-
-  /**
-   * 切换桌面右栏的显示，保留当前页签、表单和图片草稿。
-   * @param {boolean} expanded 是否展开属性内容。
-   * @returns {void}
-   */
-  const setInspectorExpanded = expanded => {
-    inspectorToggle.setAttribute('aria-expanded', String(expanded));
-  };
 
   /**
    * 显示一侧草稿预览或已保存图片，并同步该侧的换图与移除入口。
@@ -10543,22 +11626,24 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * 为已存的归属、部位或世界书值提供临时选项，保存其他字段时保持原值。
    * @param {HTMLSelectElement} select 待回填控件。
    * @param {string} value 已保存或正在编辑的键。
+   * @param {string} [wardrobeId] 部位所属衣柜。
    * @returns {void}
    */
-  const setInspectorSelect = (select, value) => {
+  const setInspectorSelect = (select, value, wardrobeId) => {
     select.querySelector('[data-imported-option]')?.remove();
     select.value = value;
     if (select.selectedIndex >= 0) return;
-    const label = select.id === 'inspWearSlot' ? wearSlotLabel(value)
+    const label = select.id === 'inspWearSlot' ? wearSlotLabel(value, wardrobeId)
       : ITEM_OWNER_LABELS.get(value) ?? value;
     const option = new P.Option(label || '未指定', value, false, true);
     option.dataset.importedOption = '';
     select.add(option);
   };
 
-  /** @returns {object} 可编辑字段的快照，分级「无」以 null 参与保存和差异比较。 */
+  /** @returns {object} 可编辑字段的快照，归属选择转换为库存字段，分级「无」以 null 比较。 */
   const readInspectorFields = () => {
     const fields = Object.fromEntries(Array.from(inspectorFields, ([key, field]) => [key, field.value]));
+    Object.assign(fields, candidateSelectionFields(inspectorDraft.item.owner, inspectorOwner.value));
     fields.rating = readRatingPicker(inspectorRating, inspectorDraft.item.rating);
     const { normalizedTags, normalizedChars } = inspectorDraft;
     const pendingTag = inspectorTagEditor.readPending();
@@ -10578,7 +11663,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * 从表单取出改动的已知字段，保留底层对象中未编辑的原值与附加字段。
    * @returns {object} 可合并到当前单品的属性。
    */
-  const readInspectorPatch = () => diffItemDraft(inspectorDraft.baseline, readInspectorFields());
+  const readInspectorPatch = () => {
+    const fields = readInspectorFields();
+    const patch = diffItemDraft(inspectorDraft.baseline, fields);
+    // 即使只改了一边的勾选，也把两边开关和归属一起提交。
+    if (Object.hasOwn(patch, 'equippedUser') || Object.hasOwn(patch, 'equippedChar')) {
+      const { owner, equippedUser, equippedChar } = fields;
+      Object.assign(patch, { owner, equippedUser, equippedChar });
+    }
+    return patch;
+  };
 
   /** 返回是否有待确认的改动，输入框里的原有保存路径和暂时清空的值不计入草稿。 */
   const hasInspectorChanges = () => Boolean(inspectorDraft && (inspectorDraft.isNew || inspectorDraft.images.size
@@ -10673,11 +11767,21 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     inspector.hidden = false;
     $('inspEmpty').hidden = true;
     for (const section of inspectorSections) section.hidden = false;
-    $('inspId').textContent = item.id.replace(/^TW-/, '');
+    const displayId = item.id.replace(/^TW-/, '');
+    $('inspId').textContent = displayId;
+    const mobileId = $('inspIdMobile');
+    if (mobileId) mobileId.textContent = displayId;
     inspectorFavorite.disabled = isNew;
     $('inspTitle').removeAttribute('aria-invalid');
+    inspectorOwner.value = getCandidateOwner(item.equippedUser, item.equippedChar);
     for (const [key, field] of inspectorFields) {
-      if (field.matches('select')) setInspectorSelect(field, item[key]);
+      if (key === 'category') {
+        field.innerHTML = clothingCategoryOptionsTpl(undefined, getWardrobeCategories(item.wardrobeId).clothing);
+        setInspectorSelect(field, item.category);
+      } else if (key === 'wearSlot') {
+        field.innerHTML = wearSlotOptionsTpl(item.wardrobeId);
+        setInspectorSelect(field, item.wearSlot, item.wardrobeId);
+      }
       else field.value = item[key];
     }
     const outfit = getItemOutfit(item);
@@ -10835,13 +11939,17 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   };
 
   /**
-   * 校验链接或暂存本地原图，选择图片时允许预览，等保存后再上传。
-   * @param {Event} event 图片控件的变更事件。
+   * 更新归属草稿的提示，或校验链接与暂存本地原图。写入库存统一等到保存。
+   * @param {Event} event 基础属性控件的变更事件。
    * @returns {void}
    */
   $('inspPaneBasic').addEventListener('change', event => {
     const field = event.target;
     if (!inspectorDraft || wardrobeOperationDialog) return;
+    if (field === inspectorOwner) {
+      syncInspectorDirty();
+      return;
+    }
     if (field.dataset.imageLink) {
       syncInspectorImageLink(field);
       return;
@@ -10937,11 +12045,14 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       savingLink = false;
       const options = {
         dialog, changes: { retiredImages: retire },
-        /** 订阅渲染前切换到刚提交的单品，旧草稿预览可安全释放。 */
+        /** 订阅渲染前定位已保存单品并释放旧预览，换归属时保留已有筛选。 */
         onCommit: () => {
           clearInspectorDraft();
           activeItemId = item.id;
           if (!patch) revealCreatedItem(ITEMS_BY_ID.get(item.id));
+          else if (Object.hasOwn(patch, 'equippedUser') && patch.owner !== saved.owner) {
+            followSavedItemOwner(ITEMS_BY_ID.get(item.id));
+          }
           switchWorkspace(sh.querySelector('[data-ws="gallery"]'));
           panel.classList.add('detail-open');
         },
@@ -10983,8 +12094,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (applyInspectorWorkshopJSON() === false) return false;
     const title = $('inspTitle');
     if (!title.value.trim()) {
-      // 从折叠状态选择「保存并继续」时，先显示表单才能定位到待修正的字段。
-      setInspectorExpanded(true);
       switchPane(sh.querySelector('[data-pane="inspPaneBasic"]'), INSPECTOR_TABS, '.insp-tab');
       title.setAttribute('aria-invalid', 'true');
       title.focus();
@@ -10994,7 +12103,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     title.removeAttribute('aria-invalid');
     for (const field of inspectorLinks.values()) {
       if (!syncInspectorImageLink(field)) {
-        setInspectorExpanded(true);
         switchPane(sh.querySelector('[data-pane="inspPaneBasic"]'), INSPECTOR_TABS, '.insp-tab');
         field.focus();
         return false;
@@ -11063,7 +12171,11 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     action();
   };
 
-  /** 创建尚未进入库存的新单品，让右侧面板与已有单品共享保存流程。 */
+  /**
+   * 创建尚未进入库存的新单品，让属性面板与已有单品共享保存流程。
+   * @param {string} wardrobeId 新单品所属的衣柜。
+   * @returns {void}
+   */
   const startInspectorItem = wardrobeId => {
     switchWorkspace(sh.querySelector('[data-ws="gallery"]'));
     const item = Object.assign(createItem(createId('WD-'), wardrobeId), { owner: currentGalleryOwner(), rating: DEFAULT_FORM_RATING });
@@ -11071,7 +12183,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     switchPane(sh.querySelector('[data-pane="inspPaneBasic"]'), INSPECTOR_TABS, '.insp-tab');
     panel.classList.add('detail-open');
     $('inspTitle').removeAttribute('aria-invalid');
-    $('inspTitle').focus();
+    if (typeof focusTextField === 'function') focusTextField($('inspTitle'));
+    else $('inspTitle').focus();
   };
 
   /**
@@ -11086,19 +12199,23 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   };
 
   /**
-   * 快捷操作提交后同步草稿基准，保留详情或套装中手动编辑过的分类。
+   * 快选候选后更新详情的归属草稿及其基准，分类草稿继续保留手动编辑。
    * @param {Set<string>} ids 已提交快捷操作的服饰 ID。
+   * @param {boolean} candidatesChanged 是否来自候选操作，收藏和批量分类不替换归属草稿。
    * @returns {void}
    */
-  const syncCommittedShortcutDrafts = ids => {
+  const syncCommittedShortcutDrafts = (ids, candidatesChanged) => {
     if (inspectorDraft && !inspectorDraft.isNew && ids.has(inspectorDraft.item.id)) {
       const item = ITEMS_BY_ID.get(inspectorDraft.item.id);
-      const owner = inspectorFields.get('owner');
       const category = inspectorFields.get('category');
-      const merged = mergeItemShortcut(inspectorDraft.baseline, { owner: owner.value, category: category.value }, item);
-      if (owner.value !== merged.owner) setInspectorSelect(owner, merged.owner);
-      if (category.value !== merged.category) setInspectorSelect(category, merged.category);
-      inspectorDraft.baseline = merged.baseline;
+      const { baseline } = inspectorDraft;
+      if (category.value === baseline.category && category.value !== item.category) setInspectorSelect(category, item.category);
+      baseline.category = item.category;
+      if (candidatesChanged) {
+        const { owner, equippedUser, equippedChar } = item;
+        inspectorOwner.value = getCandidateOwner(equippedUser, equippedChar);
+        Object.assign(baseline, { owner, equippedUser, equippedChar });
+      }
       inspectorDraft.item = item;
       setInspectorFavorite(item.fav);
       syncInspectorDirty();
@@ -11123,31 +12240,44 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (inspectorDraft?.item.id !== id || (inspectorDraft.item !== item && !hasInspectorChanges())) renderInspectorDraft(item);
   };
 
-  /** 无单品可显示时收起详情字段，保留右栏的空状态。 */
+  /** @returns {void} 隐藏属性面板，释放画廊宽度并清理当前选中状态。 */
+  const closeInspector = () => {
+    cancelVisionGeneration('insp');
+    clearInspectorDraft();
+    if (activeItemId) cardsById.get(activeItemId)?.classList.remove('on');
+    activeItemId = undefined;
+    inspector.hidden = true;
+    panel.classList.remove('detail-open');
+  };
+
+  /** @returns {void} 无单品选中时隐藏属性面板，释放画廊空间。 */
   const renderInspectorEmpty = () => {
-    inspector.hidden = false;
+    inspector.hidden = true;
     $('inspEmpty').hidden = false;
     for (const section of inspectorSections) section.hidden = true;
   };
 
-  /** 收起窄屏详情，让键盘焦点回到选中卡片或新建入口。 */
+  /** @returns {void} 关闭属性面板，让键盘焦点回到触发卡片或顶部入口。 */
   const closeDetail = () => {
-    cancelVisionGeneration('insp');
-    panel.classList.remove('detail-open');
-    const target = detailTrigger?.isConnected ? detailTrigger : grid.querySelector('.card.on .cmeta-t');
-    (target ?? grid.querySelector('.card-add') ?? closePanelButton).focus();
+    const previousTrigger = detailTrigger;
+    closeInspector();
+    detailTrigger = null;
+    const target = previousTrigger?.isConnected ? previousTrigger : null;
+    (target ?? panel.querySelector('[data-ui="open-add-modal"]') ?? closePanelButton).focus();
   };
   const GALLERY_PREFS_KEY = `${STORAGE_KEY}.gallery`;
   const GALLERY_SEARCH_DELAY = 150;
+  const galleryToolbar = $('galleryToolbar');
+  const mobileSearchToggle = $('mobileSearchToggle');
   const gallerySearch = $('gallerySearch');
   const gallerySort = $('gallerySort');
   const galleryTags = $('galleryTags');
   const galleryEmpty = $('galleryEmpty');
-  const galleryAddCard = grid.firstElementChild;
   const galleryCardTemplate = PD.createElement('template');
   const ownerButtons = sh.querySelectorAll('[data-ui="owner-tab"]');
   const viewButtons = sh.querySelectorAll('[data-ui="view-mode"]');
-  let galleryCounts, renderedWearSlots, gallerySearchTimer;
+  let galleryCounts, renderedWardrobeScope, gallerySearchTimer;
+  let mobileSearchExpanded = false;
 
   /** @returns {object} 经读取校验的画廊偏好，存储不可用时使用默认值。 */
   const readGalleryPreferences = () => {
@@ -11161,7 +12291,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const criteria = {
     owner: galleryPreferences.owner === 'User' ? 'User' : 'Char',
     sortKey: GALLERY_SORT_KEYS.has(galleryPreferences.sortKey) ? galleryPreferences.sortKey : 'default',
-    quick: 'all', category: '', wearSlot: '', rating: undefined, tags: [], query: '', terms: [],
+    quick: 'all', category: '', wearSlot: '', ratings: [], tags: [], query: '', terms: [],
   };
   let galleryViewMode = galleryPreferences.view === 'list' ? 'list' : 'grid';
 
@@ -11200,9 +12330,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     saveGalleryPreferences();
   };
 
+  /** @returns {boolean} 当前搜索词是否参与画廊筛选（手机端折叠搜索框时暂停搜索）。 */
+  const isGallerySearchActive = () => !mobileLayout.matches || mobileSearchExpanded;
+
   /** @returns {boolean} 是否启用了可由「清除筛选」复位的条件。 */
-  const hasGalleryFilters = () => criteria.quick !== 'all' || criteria.rating !== undefined
-    || Boolean(criteria.category || criteria.wearSlot || criteria.tags.length || criteria.terms.length);
+  const hasGalleryFilters = () => criteria.quick !== 'all' || criteria.category !== '' || criteria.wearSlot !== ''
+    || Boolean(criteria.ratings.length || criteria.tags.length || (isGallerySearchActive() && criteria.terms.length));
 
   /** @returns {void} 取消尚未应用的搜索，防止复位或离开面板后重新应用旧词。 */
   const cancelGallerySearch = () => {
@@ -11214,17 +12347,54 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const clearGalleryFilters = () => {
     cancelGallerySearch();
     gallerySearch.value = '';
-    Object.assign(criteria, { quick: 'all', category: '', wearSlot: '', rating: undefined, tags: [], query: '', terms: [] });
+    Object.assign(criteria, { quick: 'all', category: '', wearSlot: '', ratings: [], tags: [], query: '', terms: [] });
   };
+
+  /**
+   * 手机端展开或折叠搜索框：折叠时保留原输入内容但暂停搜索，再次展开时自动恢复筛选。
+   * @param {boolean} expanded 是否展开搜索框。
+   * @returns {void}
+   */
+  const setMobileSearchExpanded = expanded => {
+    if (mobileSearchExpanded === expanded) return;
+    mobileSearchExpanded = expanded;
+    galleryToolbar.classList.toggle('search-open', expanded);
+    mobileSearchToggle.classList.toggle('on', expanded);
+    mobileSearchToggle.setAttribute('aria-expanded', String(expanded));
+    cancelGallerySearch();
+    if (expanded) readGallerySearch();
+    if (galleryCounts) renderGalleryResults();
+  };
+
+  /** 视口跨过手机断点时同步搜索生效状态。 */
+  mobileLayout.addEventListener('change', () => {
+    if (!mobileLayout.matches) readGallerySearch();
+    if (galleryCounts) renderGalleryResults();
+  }, listenerOptions);
 
   /** @returns {void} 反映选中项，保持按钮节点和标签行的横向滚动位置。 */
   const syncGalleryFilterControls = () => {
     for (const [action, selected] of [
-      ['gallery-quick', criteria.quick], ['gallery-category', criteria.category],
-      ['gallery-part', criteria.wearSlot], ['gallery-rating', ratingOption(criteria.rating)],
+      ['gallery-quick', criteria.quick], ['gallery-category', criteria.category === null ? '' : criteria.category || undefined],
+      ['gallery-part', criteria.wearSlot === null ? '' : criteria.wearSlot || undefined],
     ]) {
       for (const button of sh.querySelectorAll(`[data-ui="${action}"]`)) setGalleryPressed(button, button.dataset.value === selected);
     }
+    const selectedRatings = new Set(criteria.ratings);
+    for (const button of sh.querySelectorAll('[data-ui="gallery-rating"]')) {
+      const { value } = button.dataset;
+      setGalleryPressed(button, value === undefined ? !selectedRatings.size : selectedRatings.has(ratingFromOption(value)));
+    }
+    // 空字符串代表未启用，null 是用户选中的「未指定」，也要显示筛选圆点。
+    $('categoryTab-clothing').classList.toggle('has-filter', criteria.category !== '');
+    $('categoryTab-parts').classList.toggle('has-filter', criteria.wearSlot !== '');
+    const affil = criteria.quick === 'char' ? 'char' : criteria.quick === 'user' ? 'user' : '';
+    const affilButton = $('mobileAffilToggle');
+    affilButton.dataset.affil = affil;
+    affilButton.classList.toggle('on', Boolean(affil));
+    $('mobileAffilLabel').textContent = affil === 'char' ? CHAR_AFFILIATION : affil === 'user' ? USER_AFFILIATION : '所有归属';
+    $('mobileAffilCount').textContent = affil && galleryCounts ? String(galleryCounts.quick[affil]) : '';
+    setGalleryPressed($('mobileFavToggle'), criteria.quick === 'favorite');
     const selectedTags = new Set(criteria.tags);
     for (const button of galleryTags.children) {
       const { value } = button.dataset;
@@ -11232,28 +12402,56 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     }
   };
 
-  /** @returns {void} 只在部位配置变化时补齐侧栏和表单选项，保留正在编辑的值。 */
-  const syncGalleryParts = () => {
-    if (renderedWearSlots === wearSlots) return;
-    const parts = currentPartCategories();
-    $('galleryParts').innerHTML = parts.map(({ id, name, dot }, index) => `<li>${navTpl(escapeHTML(name), '',
-      `<i class="cat-dot" style="background:${dot}"></i>`, { countId: `galleryPart${index}`, action: 'gallery-part', value: id })}</li>`).join('');
-    if (renderedWearSlots) {
-      for (const field of [$('inspWearSlot'), $('addWearSlot')]) {
-        const value = field.value;
-        field.innerHTML = wearSlotOptionsTpl();
-        setInspectorSelect(field, value);
-      }
+  /**
+   * 更新分类选项和详情草稿基准，只迁移对应字段，保留其他未保存的表单输入。
+   * @param {string} wardrobeId 保存分类的实际衣柜。
+   * @param {'category'|'wearSlot'} field 已更新的分类字段。
+   * @param {Map<string,string>} replacements 仅适用于该衣柜的改名和删除映射。
+   * @returns {void}
+   */
+  const syncCategoryForms = (wardrobeId, field, replacements) => {
+    if (wardrobeScope === wardrobeId) {
+      const selected = replacements.get(criteria[field]);
+      if (selected !== undefined) criteria[field] = selected || null;
     }
-    renderedWearSlots = wearSlots;
+    if (field === 'category' && ITEMS_BY_ID.get(matrixOutfitId)?.wardrobeId === wardrobeId) {
+      const select = $('matrixCategory');
+      syncMatrixCategoryOptions(replacements.get(select.value) ?? select.value);
+    }
+    if (inspectorDraft?.item.wardrobeId === wardrobeId) {
+      const { item, baseline, isNew } = inspectorDraft;
+      const select = inspectorFields.get(field);
+      const value = replacements.get(select.value) ?? select.value;
+      baseline[field] = replacements.get(baseline[field]) ?? baseline[field];
+      if (!isNew) inspectorDraft.item = ITEMS_BY_ID.get(item.id);
+      select.innerHTML = field === 'category' ? clothingCategoryOptionsTpl(undefined, getWardrobeCategories(wardrobeId).clothing)
+        : wearSlotOptionsTpl(wardrobeId);
+      setInspectorSelect(select, value, wardrobeId);
+      syncInspectorDirty();
+    }
   };
+
+  /**
+   * 生成当前配置和库存补充分类的筛选按钮，包含零件数及固定未指定项。
+   * @param {Map<string,number>} counts 当前画廊的分类或部位计数。
+   * @param {object[]} entries 已登记的分类。
+   * @param {'gallery-category'|'gallery-part'} action 筛选入口。
+   * @returns {string[]} 可以放入现有侧栏的按钮标记。
+   */
+  const galleryCategoryButtons = (counts, entries, action) => [UNSPECIFIED_CATEGORY, ...entries].map(
+    /** @param {object} entry 分类名称、部位键和颜色。 @returns {string} 对应筛选按钮。 */
+    ({ id, name, dot }) => {
+      const value = id ?? name;
+      return navTpl(escapeHTML(name), String(counts.get(value) ?? 0),
+        `<i class="cat-dot" style="background:${dot}"></i>`, { action, value });
+    },
+  );
 
   /**
    * 范围、归属或库存改变后更新计数和芯片。搜索及排序沿用这个结果。
    * @returns {void}
    */
   const refreshGalleryCounts = () => {
-    syncGalleryParts();
     galleryCounts = computeCounts(scopedItems.values(), criteria);
     const { top, quick, categories, parts, ownerItems } = galleryCounts;
     $('topGalleryCount').textContent = top.total;
@@ -11261,21 +12459,30 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     $('galleryCharCount').textContent = top.Char;
     $('poolUserCount').textContent = `${top.user} 件`;
     $('poolCharCount').textContent = `${top.char} 件`;
-    $('statusPoolText').textContent = `● USER 候选 (${top.user}件) / Char 候选 (${top.char}件)`;
+    $('statusPoolText').textContent = `● Char 候选 (${top.char}件) / USER 候选 (${top.user}件)`;
     $('galleryOwnerLabel').textContent = ITEM_OWNER_LABELS.get(criteria.owner);
+    $('mobileOwnerToggle').dataset.owner = criteria.owner;
+    $('mobileOwnerLabel').textContent = ITEM_OWNER_LABELS.get(criteria.owner);
+    $('mobileOwnerCount').textContent = String(top[criteria.owner]);
     for (const button of ownerButtons) setGalleryPressed(button, button.dataset.owner === criteria.owner);
     for (const [key, , countId] of GALLERY_SHORTCUTS) $(countId).textContent = quick[key];
-    CATEGORIES.forEach(({ name }, index) => { $(`galleryCategory${index}`).textContent = categories.get(name) ?? 0; });
-    // 复用当前衣柜和归属页的分类计数，不按搜索结果增减数据包带来的选项。
-    const additional = [];
-    for (const [name, count] of categories) {
-      if (!isAdditionalClothingCategory(name)) continue;
-      additional.push(navTpl(escapeHTML(name), String(count), '<i class="cat-dot" style="background:var(--z500)"></i>',
-        { action: 'gallery-category', value: name }));
+    // 复用画廊计数补充旧数据包分类，搜索和排序不会改变分类选项。
+    const multi = isMultiWardrobeScope();
+    const ids = scopeWardrobeIds();
+    const config = getWardrobeCategories(wardrobeScope);
+    const entries = multi ? mergeCategoryChoices(ids, 'clothing') : [...config.clothing];
+    const partEntries = multi ? mergeCategoryChoices(ids, 'parts') : config.parts;
+    const configured = new Set(entries.map(({ name }) => name));
+    for (const name of categories.keys()) {
+      if (isAdditionalClothingCategory(name, configured)) entries.push({ name, dot: DEFAULT_CATEGORY_DOT });
     }
-    if (isAdditionalClothingCategory(criteria.category) && !categories.has(criteria.category)) criteria.category = '';
-    $('galleryAdditionalCategories').innerHTML = additional.join('');
-    currentPartCategories().forEach(({ id }, index) => { $(`galleryPart${index}`).textContent = parts.get(id) ?? 0; });
+    if (isAdditionalClothingCategory(criteria.category, configured) && !categories.has(criteria.category)) criteria.category = '';
+    categoryManagerButton.hidden = multi;
+    $('categoryPane-clothing').innerHTML = galleryCategoryButtons(categories, entries, 'gallery-category').join('');
+    $('galleryParts').innerHTML = galleryCategoryButtons(parts, partEntries, 'gallery-part').map(
+      /** @param {string} button 可信部位筛选按钮。 @returns {string} 部位列表项。 */
+      button => `<li>${button}</li>`,
+    ).join('');
     const chips = deriveTagChips(ownerItems);
     const availableTags = new Set(chips.map(({ tag }) => tag));
     criteria.tags = criteria.tags.filter(tag => availableTags.has(tag));
@@ -11290,7 +12497,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   const renderGalleryResults = () => {
     const { quick, sortKey } = criteria;
-    const sorted = sortItems(filterItems(galleryCounts.ownerItems, criteria), sortKey === 'default' && quick === 'recent' ? 'recent' : sortKey);
+    const activeCriteria = isGallerySearchActive() ? criteria : { ...criteria, terms: [] };
+    const sorted = sortItems(filterItems(galleryCounts.ownerItems, activeCriteria), sortKey === 'default' && quick === 'recent' ? 'recent' : sortKey);
     const next = new Map(sorted.map(item => [item.id, item]));
     const focus = sh.activeElement;
     const focusedId = focus?.closest('.card')?.dataset.id;
@@ -11302,7 +12510,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       cardsById.delete(id);
       batchIds.delete(id);
     }
-    let previous = galleryAddCard;
+    let previous = null;
     for (const [id, item] of next) {
       let card = cardsById.get(id);
       if (!card || visibleItems.get(id) !== item) {
@@ -11310,9 +12518,17 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         const fresh = galleryCardTemplate.content.firstElementChild;
         card?.replaceWith(fresh);
         cardsById.set(id, card = fresh);
+      } else if (item.wearSlot) {
+        const badge = card.querySelector('.wear-slot-badge');
+        const label = wearSlotLabel(item.wearSlot, item.wardrobeId);
+        if (badge.textContent !== label) badge.textContent = label;
       }
       card.classList.toggle('on', id === activeItemId);
-      if (previous.nextElementSibling !== card) previous.after(card);
+      if (!previous) {
+        if (grid.firstElementChild !== card) grid.prepend(card);
+      } else if (previous.nextElementSibling !== card) {
+        previous.after(card);
+      }
       previous = card;
     }
     visibleItems.clear();
@@ -11327,7 +12543,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (focusedId && sh.activeElement !== focus) {
       const card = cardsById.get(focusedId);
       const nextFocus = focusedAction ? card?.querySelector(`[data-ui="${focusedAction}"]`) : card?.querySelector('.cmeta-t');
-      (nextFocus ?? galleryAddCard).focus({ preventScroll: true });
+      (nextFocus ?? panel.querySelector('[data-ui="open-add-modal"]') ?? closePanelButton).focus({ preventScroll: true });
     }
     syncGalleryFilterControls();
     syncBatchControls();
@@ -11342,6 +12558,21 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     renderGalleryResults();
   };
 
+  /** 窄屏二合一按钮：在「Char 角色」与「USER 玩家」之间切换。 @returns {void} */
+  const toggleMobileOwner = () => selectGalleryOwner(criteria.owner === 'Char' ? 'User' : 'Char');
+
+  /** 窄屏三态循环按钮：所有归属 → 归属char → 归属user → 所有归属。 @returns {void} */
+  const cycleMobileAffiliation = () => {
+    criteria.quick = criteria.quick === 'char' ? 'user' : criteria.quick === 'user' ? 'all' : 'char';
+    renderGalleryResults();
+  };
+
+  /** 窄屏纯图标收藏按钮：切换常用收藏筛选。 @returns {void} */
+  const toggleMobileFavorite = () => {
+    criteria.quick = criteria.quick === 'favorite' ? 'all' : 'favorite';
+    renderGalleryResults();
+  };
+
   /** @param {HTMLButtonElement} button 当前画廊筛选按钮。 @returns {void} 应用对应的临时条件。 */
   const applyGalleryFilter = button => {
     const { ui, value } = button.dataset;
@@ -11350,13 +12581,32 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         criteria.quick = value;
         if (value === 'unsorted') criteria.category = '';
         break;
-      case 'gallery-rating': criteria.rating = ratingFromOption(value); break;
-      case 'gallery-category':
-        criteria.category = criteria.category === value ? '' : value;
-        // 具名分类和待整理没有交集，从待整理进入分类时直接切回全部服饰。
-        if (criteria.category && criteria.quick === 'unsorted') criteria.quick = 'all';
+      case 'gallery-rating': {
+        const ratings = new Set(criteria.ratings);
+        if (value === undefined) ratings.clear();
+        else {
+          const key = ratingFromOption(value);
+          if (!ratings.delete(key)) ratings.add(key);
+        }
+        criteria.ratings = [...ratings];
         break;
-      case 'gallery-part': criteria.wearSlot = criteria.wearSlot === value ? '' : value; break;
+      }
+      case 'gallery-category': {
+        const category = value || null;
+        criteria.category = criteria.category === category ? '' : category;
+        if (criteria.category !== '') {
+          criteria.wearSlot = '';
+          // 「未指定」属于待整理范围，选中具名分类时才退出待整理筛选。
+          if (criteria.category && criteria.quick === 'unsorted') criteria.quick = 'all';
+        }
+        break;
+      }
+      case 'gallery-part': {
+        const slot = value || null;
+        criteria.wearSlot = criteria.wearSlot === slot ? '' : slot;
+        if (criteria.wearSlot !== '') criteria.category = '';
+        break;
+      }
       case 'tag-filter': {
         const tags = new Set(criteria.tags);
         if (value === undefined) tags.clear();
@@ -11367,14 +12617,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       case 'gallery-clear': clearGalleryFilters(); break;
     }
     renderGalleryResults();
-    if (ui === 'gallery-clear') gallerySearch.focus();
-  };
-
-  /** @returns {void} 切换分类页签时清除另一页签的单选条件。 */
-  const clearGalleryCategoryFilters = () => {
-    if (!criteria.category && !criteria.wearSlot) return;
-    criteria.category = criteria.wearSlot = '';
-    renderGalleryResults();
+    if (ui === 'gallery-clear') focusTextField(gallerySearch);
   };
 
   /** @returns {boolean} 读取当前输入并解析搜索词，输入相同则沿用已有词。 */
@@ -11430,17 +12673,26 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   panel.addEventListener('keydown', handleGalleryShortcut, listenerOptions);
 
   /**
-   * 保存新衣后在库存发布前调整归属和筛选，确保第一次渲染就包含新卡。
+   * 保存换归属的服饰后，在库存发布前切到它所在的标签页，筛选继续沿用。
    * @param {object} item 刚提交的单品。
+   * @returns {void}
+   */
+  const followSavedItemOwner = item => {
+    if (!matchesGalleryOwner(item.owner, criteria.owner)) {
+      criteria.owner = item.owner === 'User' ? 'User' : 'Char';
+      saveGalleryPreferences();
+    }
+  };
+
+  /**
+   * 保存新衣后在库存发布前调整归属和筛选，确保第一次渲染就包含新卡。
+   * @param {object} item 刚提交的新单品。
    * @returns {void}
    */
   const revealCreatedItem = item => {
     cancelGallerySearch();
     readGallerySearch();
-    if (!matchesGalleryOwner(item.owner, criteria.owner)) {
-      criteria.owner = item.owner === 'User' ? 'User' : 'Char';
-      saveGalleryPreferences();
-    }
+    followSavedItemOwner(item);
     if (!filterItems([item], criteria).length) clearGalleryFilters();
   };
 
@@ -11451,6 +12703,11 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @returns {void}
    */
   const refreshWardrobeView = (pickFirst = false, refreshMatrix = true) => {
+    if (wardrobeScope !== renderedWardrobeScope) {
+      criteria.category = criteria.wearSlot = '';
+      renderedWardrobeScope = wardrobeScope;
+    }
+    criteria.partKey = isMultiWardrobeScope() ? wardrobePartNameKey : undefined;
     const wardrobeIds = currentWardrobeIds();
     scopedItems.clear();
     for (const [id, item] of ITEMS_BY_ID) if (wardrobeIds.has(item.wardrobeId)) scopedItems.set(id, item);
@@ -11463,12 +12720,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     refreshGalleryCounts();
     renderGalleryResults();
     if (!inspectorDraft?.isNew) {
-      const selected = activeItemId ?? (pickFirst ? visibleItems.keys().next().value : undefined);
-      if (selected) selectCard(selected);
+      if (activeItemId) selectCard(activeItemId);
       else renderInspectorEmpty();
     }
     $('storedItemCount').textContent = `${ITEMS_BY_ID.size} 件`;
     if (refreshMatrix) {
+      syncMatrixCategoryOptions();
       renderMatrixOutfitList();
       renderMatrixUI();
     }
@@ -11476,19 +12733,21 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
   /** @param {object} change 已提交的库存变更。 @returns {void} 同步草稿、画廊结果和已确认穿戴的展示。 */
   const onGalleryInventoryChange = ({ type, ids }) => {
-    if (type === 'shortcut') syncCommittedShortcutDrafts(ids);
-    refreshWardrobeView(type === 'scope', type !== 'shortcut');
+    const isShortcut = type === 'shortcut' || type === 'candidate';
+    if (isShortcut) syncCommittedShortcutDrafts(ids, type === 'candidate');
+    syncMatrixSavedOwner();
+    refreshWardrobeView(type === 'scope', !isShortcut);
     renderChatWear();
   };
   const stopInventorySubscription = itemStore.subscribe(onGalleryInventoryChange);
 
-  /** @param {string} scope 已选的衣柜或组合 ID。 @returns {void} 切范围时继续保留详情草稿。 */
+  /** @param {string} scope 已选的衣柜、组合或所有衣柜 ID。 @returns {void} 切范围时继续保留详情草稿。 */
   const selectWardrobeScope = scope => {
-    if ((!WARDROBE_GROUPS.has(scope) && !WARDROBES.has(scope)) || wardrobeScope === scope) return;
+    if ((scope !== ALL_WARDROBES_SCOPE && !WARDROBE_GROUPS.has(scope) && !WARDROBES.has(scope)) || wardrobeScope === scope) return;
     wardrobeScope = scope;
     wardrobeSelect.value = scope;
     $('statusWardrobe').textContent = wardrobeSelect.selectedOptions[0].textContent;
-    refreshWardrobeView(true);
+    refreshWardrobeView(false);
   };
 
   /** @returns {void} 按主下拉框显示的值切换范围。 */
@@ -11590,10 +12849,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       picker.value = '';
       if (selected) stageImage(selected);
     }, listenerOptions);
-    /** 清空本侧图片后让键盘用户回到仍可编辑的链接框。 @returns {void} */
+    /** 清空本侧图片后让桌面键盘用户回到仍可编辑的链接框。 @returns {void} */
     remove.addEventListener('click', () => {
       stageImage('');
-      input.focus();
+      focusTextField(input);
     }, listenerOptions);
     /** 放大已加载的图片，复用详情页的查看弹窗。 @returns {void} */
     zoom.addEventListener('click', () => {
@@ -11665,11 +12924,11 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     event.preventDefault();
     const dialog = addOutfitDialog;
     if (!dialog.open || wardrobeOperationDialog) return;
-    const group = WARDROBE_GROUPS.get(wardrobeScope);
+    const multi = isMultiWardrobeScope();
     const target = $('addWardrobe');
-    const wardrobeId = group ? target.value : wardrobeScope;
-    if (group && !group.wardrobeIds.includes(wardrobeId)) {
-      showModalError(dialog, '请选择存入组合中的哪个衣柜。', target);
+    const wardrobeId = multi ? target.value : wardrobeScope;
+    if (multi && !scopeWardrobeIds().includes(wardrobeId)) {
+      showModalError(dialog, '请选择要存入的衣柜。', target);
       return;
     }
     const titleField = $('addTitle');
@@ -11700,8 +12959,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     const item = Object.assign(createItem(createId('WD-'), wardrobeId), {
       title, tags,
       // 「添加并归属」以按钮选中的候选方为准，普通添加取下拉框的选择。
-      owner: getCandidateOwner(equippedUser, equippedChar) || $('addOwner').value,
-      equippedUser, equippedChar,
+      ...itemCandidateFields($('addOwner').value, equippedUser, equippedChar),
       category: $('addCategory').value,
       wearSlot: $('addWearSlot').value,
       rating: readRatingPicker(rating),
@@ -11737,8 +12995,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!dialog.open || !start || wardrobeOperationDialog) return;
     const target = $('pickAddWardrobe');
     const wardrobeId = target.value;
-    if (!WARDROBE_GROUPS.get(wardrobeScope)?.wardrobeIds.includes(wardrobeId)) {
-      showModalError(dialog, '请选择存入组合中的哪个衣柜。', target);
+    if (!isMultiWardrobeScope() || !scopeWardrobeIds().includes(wardrobeId)) {
+      showModalError(dialog, '请选择要存入的衣柜。', target);
       return;
     }
     closeModal(dialog);
@@ -11779,7 +13037,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       syncWardrobeManagerCounts();
       syncWardrobeGroupEmptyState();
       input.value = '';
-      input.focus();
+      focusTextField(input);
       showModalToast(wardrobeDialog, '衣柜已添加。', 'success');
       return;
     }
@@ -11809,7 +13067,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       showModalError(batchMoveDialog, '请选择目标衣柜。', target);
       return;
     }
-    const submitted = itemStore.moveItems(wardrobeId, batchIds, {
+    const submitted = moveWardrobeItems(wardrobeId, batchIds, {
       dialog: batchMoveDialog,
       /** 移动提交后清除已完成操作的勾选。 */
       onCommit: () => batchIds.clear(),
@@ -11884,7 +13142,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!$('wsMatrix').hidden) $('matrixNewDraft').focus();
     else if (gwrap.classList.contains('batch-mode')) $('btnToggleBatch').focus();
     else if (narrowLayout.matches && activeItemId && selectNeighborAfterDelete) backButton.focus();
-    else (cardsById.get(activeItemId)?.querySelector('.cmeta-t') ?? grid.querySelector('.card-add')).focus();
+    else (cardsById.get(activeItemId)?.querySelector('.cmeta-t') ?? panel.querySelector('[data-ui="open-add-modal"]') ?? closePanelButton).focus();
   };
 
   const ioDialog = $('modalIO');
@@ -11928,25 +13186,34 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   };
 
   /**
-   * 切换导入导出窗口内容，将焦点移到当前页面的首个操作。
+   * 切换导入导出页面。选择布局时先让键盘和读屏用户读到备份摘要。
    * @param {string} page 当前页面的 ID。
    * @returns {void}
    */
   const showIOPage = page => {
     const isDuplicatePrompt = page === 'duplicates';
+    const isLayoutPrompt = page === 'layout';
     ioDialog.classList.toggle('io-duplicates', isDuplicatePrompt);
-    $('modalIO-title').textContent = isDuplicatePrompt ? '发现重复服装' : '导入 / 导出衣柜数据包';
+    $('modalIO-title').textContent = isDuplicatePrompt ? '发现重复服装'
+      : isLayoutPrompt ? '选择导入方式' : '导入 / 导出衣柜数据包';
     if (isDuplicatePrompt) ioDialog.setAttribute('aria-describedby', 'importDuplicateMessage');
+    else if (isLayoutPrompt) ioDialog.setAttribute('aria-describedby', 'importLayoutSummary importLayoutTarget');
     else ioDialog.removeAttribute('aria-describedby');
     for (const section of ioPages) section.hidden = section.dataset.ioPage !== page;
-    ioDialog.querySelector(`[data-io-page="${page}"] :is(summary, button)`)?.focus();
+    if (isLayoutPrompt) $('importLayoutSummary').focus();
+    else ioDialog.querySelector(`[data-io-page="${page}"] :is(summary, button)`)?.focus();
   };
 
-  /** 返回导入导出入口，释放暂存的大文件和图片引用。 */
+  /** 返回入口并释放文件引用。取消导入时将焦点放回 JSON 选取入口。 @returns {void} */
   const resetBackupPanel = () => {
+    const returningFromImport = Boolean(pendingImport);
     pendingImport = pendingExport = undefined;
     clearModalToast(ioDialog);
     showIOPage('home');
+    if (returningFromImport) {
+      switchIOTab('import');
+      ioDialog.querySelector('[data-ui="choose-wardrobe-json"]')?.focus();
+    }
   };
 
   /** @returns {void} 打开导入导出对话框，恢复导出默认选项并准备本次图片导入的目标衣柜。 */
@@ -11971,17 +13238,20 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @returns {void}
    */
   const renderBackupFilters = () => {
+    const configured = new Set(mergeCategoryChoices(WARDROBES.keys(), 'clothing').map(({ name }) => name));
     const additional = new Set();
     for (const { category } of ITEMS_BY_ID.values()) {
-      if (isAdditionalClothingCategory(category)) additional.add(category);
+      const name = category.trim();
+      if (isAdditionalClothingCategory(name, configured)) additional.add(name);
     }
     const groups = [
       ['backupWardrobeFilter', 'wardrobe', [...WARDROBES.values()]],
       ['backupCategoryFilter', 'category', [
-        { id: '', name: '待整理' }, ...CATEGORIES.map(({ name }) => ({ id: name, name })),
+        { id: '', name: '待整理' }, ...Array.from(configured, name => ({ id: name, name })),
         ...Array.from(additional, name => ({ id: name, name })),
       ]],
-      ['backupPartFilter', 'part', [{ id: '', name: '未指定' }, { id: 'pending', name: '待整理' }, ...currentPartCategories()]],
+      ['backupPartFilter', 'part', [{ id: '', name: '未指定' }, { id: '待整理', name: '待整理' },
+        ...mergeCategoryChoices(WARDROBES.keys(), 'parts').map(({ name }) => ({ id: name, name }))]],
     ];
     for (const [id, name, options] of groups) {
       const group = $(id);
@@ -12005,7 +13275,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @returns {{wardrobeIds: Set<string>, categories: Set<string>, parts: Set<string>}} 本次导出条件。
    */
   const readBackupFilters = () => {
-    const filters = { wardrobeIds: new Set(), categories: new Set(), parts: new Set() };
+    const filters = { wardrobeIds: new Set(), categories: new Set(), parts: new Set(), partKey: wardrobePartNameKey };
     const byName = { wardrobe: filters.wardrobeIds, category: filters.categories, part: filters.parts };
     for (const input of exportFilters.querySelectorAll('input[name]:checked')) byName[input.name].add(input.value);
     return filters;
@@ -12074,7 +13344,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   /** 汇总导入所需的当前数据，索引用于稳定匹配衣柜、单品和组合。 */
   const currentBackupState = () => ({
     wardrobes: WARDROBES, groups: WARDROBE_GROUPS, items: ITEMS_BY_ID,
-    settings, wearSlots, placeholder: defaultWardrobeIsPlaceholder,
+    settings, placeholder: defaultWardrobeIsPlaceholder,
   });
 
   /** @returns {void} 释放本次选择的文件和失败记录，重新打开弹窗时从空白状态开始。 */
@@ -12193,32 +13463,77 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   listeners.signal.addEventListener('abort', resetImageImport, { once: true });
 
   /**
-   * 读取并解析备份文件，核对重复服装。无重复时直接导入，有重复时等待批量处理选择。
-   * @param {File} file 待读取的备份文件。外部 JSON 使用文件名确定目标衣柜。
+   * 读取并解析备份。全角色备份含多个衣柜时先确认导入布局，再进入查重。
+   * @param {File} file 待读取的备份文件。按文件名分配衣柜的外部格式使用此文件名。
    * @param {boolean} isZip 是否为 ZIP 数据包。
-   * @returns {Promise<void>} 导入结束或已显示重复提示。
+   * @returns {Promise<void>} 导入结束或已显示布局选择、重复提示。
    */
   const processWardrobeImportFile = async (file, isZip) => {
     if (!file || !ioDialog.open) return;
     const finishOperation = beginWardrobeOperation(ioDialog, '正在读取备份…');
     if (!finishOperation) return;
-    let prepared;
+    let backup;
     try {
       const text = isZip ? await readWardrobeZip(file) : await file.text();
       if (listeners.signal.aborted) return;
-      const backup = parseWardrobeBackup(JSON.parse(text.replace(/^\uFEFF/, '')), isZip ? undefined : file.name);
+      const parsed = parseWardrobeBackup(JSON.parse(text.replace(/^\uFEFF/, '')), isZip ? undefined : file.name);
       // 全部拒绝时保留对话框并显示解析错误，避免提交一个空衣柜后提示导入完成。
-      if (backup.report.invalidItems && !backup.items.length) {
-        const firstIssue = backup.report.issues.find(issue => issue.startsWith('单品第 '));
-        throw Error(`导入失败，${backup.report.invalidItems} 件服饰未通过格式校验。${firstIssue}`);
+      if (parsed.report.invalidItems && !parsed.items.length) {
+        const firstIssue = parsed.report.issues.find(issue => issue.startsWith('单品第 '));
+        throw Error(`导入失败，${parsed.report.invalidItems} 件服饰未通过格式校验。${firstIssue}`);
       }
-      const current = currentBackupState();
-      const preview = previewWardrobeImport(backup, current);
-      const duplicates = await findDuplicateGarments(backup, current, preview.destinations);
-      if (!listeners.signal.aborted) prepared = { backup, preview, duplicates };
+      backup = parsed;
     } catch (error) {
       if (!listeners.signal.aborted) recordWardrobeLog('error', '备份导入', '无法读取备份或读取到无效的备份内容。');
       if (ioDialog.open) showModalError(ioDialog, error.message || '无法读取备份文件。');
+    } finally {
+      finishOperation();
+    }
+    if (!backup || !ioDialog.open || listeners.signal.aborted) return;
+    if (backup.externalFormat === OUTFIT_MANAGER_CHARACTERS_TYPE && backup.wardrobes.length > 1) {
+      const mergeName = file.name.replace(/\.json$/i, '').trim();
+      pendingImport = { backup, mergeName };
+      clearModalToast(ioDialog);
+      $('importLayoutSummary').textContent = `备份包含 ${backup.wardrobes.length} 个衣柜、${backup.items.length} 件服饰`;
+      $('importLayoutTarget').textContent = mergeName ? `合并后导入到「${mergeName}」` : '文件名为空，请重命名文件后再合并。';
+      $('importLayoutMerge').disabled = !mergeName;
+      showIOPage('layout');
+      return;
+    }
+    await prepareWardrobeImportTargets(backup);
+  };
+
+  /**
+   * 接受用户选择的布局，再计算目标和重复项。
+   * @param {'merge'|'split'} layout 用户选中的导入方式。
+   * @returns {Promise<void>} 导入结束或已显示重复提示。
+   */
+  const chooseWardrobeImportLayout = async layout => {
+    if (!pendingImport || pendingImport.preview) return;
+    const { backup, mergeName } = pendingImport;
+    if (layout === 'merge' && !mergeName) return;
+    await prepareWardrobeImportTargets(backup, layout === 'merge' ? mergeName : undefined);
+  };
+
+  /**
+   * 在选定的目标衣柜内检查重复。无重复时提交，有重复时等待批量处理选择。
+   * @param {object} backup 已解析的备份。
+   * @param {string} [mergeName] 合并目标名称，缺省时使用备份衣柜。
+   * @returns {Promise<void>} 导入结束或已显示重复提示。
+   */
+  const prepareWardrobeImportTargets = async (backup, mergeName) => {
+    if (!ioDialog.open) return;
+    const finishOperation = beginWardrobeOperation(ioDialog, '正在检查重复服饰…');
+    if (!finishOperation) return;
+    let prepared;
+    try {
+      const current = currentBackupState();
+      const preview = previewWardrobeImport(backup, current, mergeName);
+      const duplicates = await findDuplicateGarments(backup, current, preview.destinations);
+      if (!listeners.signal.aborted) prepared = { backup, preview, duplicates };
+    } catch (error) {
+      if (!listeners.signal.aborted) recordWardrobeLog('error', '备份导入', '无法核对备份中的重复服饰。');
+      if (ioDialog.open) showModalError(ioDialog, error.message || '无法核对重复服饰。');
     } finally {
       finishOperation();
     }
@@ -12298,7 +13613,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @returns {Promise<void>} 本次备份导入流程结束。
    */
   const applyWardrobeImport = async choice => {
-    if (!pendingImport || wardrobeOperationDialog) return;
+    if (!pendingImport?.preview || wardrobeOperationDialog) return;
     const created = [], retiredImages = [];
     let report, finishOperation;
     try {
@@ -12324,7 +13639,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       const nextSettings = { ...settings, extraTopLevel: staged.extraTopLevel };
       const changes = {
         wardrobes: [...staged.wards.values()],
-        wardrobeGroups: [...staged.groups.values()], nextSettings, nextWearSlots: staged.nextWearSlots, retiredImages,
+        wardrobeGroups: [...staged.groups.values()], nextSettings, retiredImages,
         keepPlaceholder: defaultWardrobeIsPlaceholder && !staged.accepted.length && !staged.report.groups
           && !preview.replacePlaceholder,
       };
@@ -12339,8 +13654,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
           // 备份导入也可切换发送模式，旧轮次不能继续按导入前的模式发送。
           if (settings.send.extraApiMode !== nextSettings.send.extraApiMode) cancelMainChatTurn?.();
           settings = nextSettings;
-          wearSlots = staged.nextWearSlots;
-          if (!WARDROBES.has(wardrobeScope) && !WARDROBE_GROUPS.has(wardrobeScope)) wardrobeScope = getDefaultWardrobeId();
+          if (wardrobeScope !== ALL_WARDROBES_SCOPE && !WARDROBES.has(wardrobeScope) && !WARDROBE_GROUPS.has(wardrobeScope)) {
+            wardrobeScope = getDefaultWardrobeId();
+          }
           renderWardrobeOptions();
         },
       });
@@ -12540,7 +13856,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       render();
       onChange?.(tags);
       const neighbor = list.children[Math.min(index, tags.length - 1)];
-      (neighbor?.firstElementChild ?? addInput).focus();
+      if (neighbor?.firstElementChild) neighbor.firstElementChild.focus();
+      else focusTextField(addInput);
     }, listenerOptions);
 
     /**
@@ -12637,7 +13954,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     $('galleryTagEmpty').hidden = Boolean(rows.length);
     $('galleryTagSave').disabled = rows.length === 0;
     openModal('modalGalleryTags');
-    rows[0]?.firstElementChild.focus();
+    focusTextField(rows[0]?.firstElementChild);
   };
 
   /**
@@ -12750,12 +14067,19 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @param {string} style 本次处理采用的输出风格。
    * @returns {object} 回填入口、风格、覆盖开关和可选的分类与部位。
    */
-  const readVisionResultOptions = (prefix, style) => ({
-    prefix, style,
-    overwrite: !VISION_TEXT_OUTPUTS.has(style) && $(`${prefix}AIOverwriteMetadata`).checked,
-    categories: ['待整理', ...CATEGORIES.map(({ name }) => name)],
-    parts: prefix === 'matrix' && style !== 'item-description' ? [] : currentPartCategories().map(({ id, name }) => [id, name]),
-  });
+  const readVisionResultOptions = (prefix, style) => {
+    const matrix = prefix === 'matrix';
+    const wardrobeId = matrix ? ITEMS_BY_ID.get(matrixOutfitId)?.wardrobeId
+      : prefix === 'insp' ? inspectorDraft.item.wardrobeId : getAddCategoryWardrobeId();
+    const local = wardrobeId ? getWardrobeCategories(wardrobeId) : { clothing: [], parts: [] };
+    const clothing = matrix ? matrixCategoryChoices() : local.clothing;
+    return {
+      prefix, style,
+      overwrite: !VISION_TEXT_OUTPUTS.has(style) && $(`${prefix}AIOverwriteMetadata`).checked,
+      categories: ['待整理', ...clothing.map(({ name }) => name)],
+      parts: matrix && style !== 'item-description' ? [] : local.parts.map(({ id, name }) => [id, name]),
+    };
+  };
 
   /**
    * 收集本次要发送的真实参考图及其顺序标签，避免把预览占位图或临时地址作为输入。
@@ -12981,8 +14305,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     try {
       result = readVisionResult(value.replace(COPIED_VISION_LINE_MARKUP, ''), readVisionResultOptions('insp', style));
     } catch (error) {
-      // 保存前的校验可能从折叠状态触发，展开展示原文后再定位。
-      setInspectorExpanded(true);
       switchPane(sh.querySelector('[data-pane="inspPaneAI"]'), INSPECTOR_TABS, '.insp-tab');
       field.setAttribute('aria-invalid', 'true');
       field.focus();
@@ -13299,17 +14621,22 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     batchVisionStatus.textContent = `待识图 ${queue.length} 张`;
     batchVisionError.textContent = '';
     batchVisionError.hidden = true;
-    // 批次共用同一组选项，以字段 ID 校验模型结果，避免逐张重建索引。
-    const categories = ['待整理', ...CATEGORIES.map(({ name }) => name)];
-    const parts = currentPartCategories().map(({ id, name }) => [id, name]);
-    const singleParts = new Set(parts.map(([id]) => id));
-    const options = { categories, parts, singleParts, categoryNames: new Set(categories) };
+    // 同一批次可能跨柜；逐柜复用选项与索引，单品只使用本柜的分类。
+    const optionsByWardrobe = new Map();
     const { presetPrompts } = settings;
     let saved = 0, partial = 0, failed = 0, reason = '识图完成';
     try {
       for (const [index, { item, images, outfit, fields }] of queue.entries()) {
         if (signal.aborted) break;
         batchVisionStatus.textContent = `正在识图 ${index + 1}/${queue.length} · ${item.title}`;
+        if (!optionsByWardrobe.has(item.wardrobeId)) {
+          const config = getWardrobeCategories(item.wardrobeId);
+          const categories = ['待整理', ...config.clothing.map(({ name }) => name)];
+          const parts = config.parts.map(({ id, name }) => [id, name]);
+          optionsByWardrobe.set(item.wardrobeId, { categories, parts, singleParts: new Set(parts.map(([id]) => id)), categoryNames: new Set(categories) });
+        }
+        const options = optionsByWardrobe.get(item.wardrobeId);
+        const { singleParts } = options;
         const style = !outfit && (singleParts.has(item.wearSlot) || item.workshop.style === 'item-description')
           ? 'item-description' : 'outfit-description';
         let patch, missing;
@@ -13436,15 +14763,20 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @returns {void}
    */
   const openOutfitSplit = ids => {
-    const slotByName = new Map(OUTFIT_PART_ALIASES);
-    for (const { id, name } of currentPartCategories()) slotByName.set(name, id);
-    const options = wearSlotOptionsTpl();
+    const optionsByWardrobe = new Map();
     const draft = [];
     const groups = [];
     const linkedIds = new Set();
     for (const id of ids) {
       const item = ITEMS_BY_ID.get(id);
       if (!item || getItemOutfit(item) || item.extra.outfitSplitParentId) continue;
+      if (!optionsByWardrobe.has(item.wardrobeId)) {
+        const labels = getWardrobePartLabels(item.wardrobeId);
+        const slotByName = new Map(OUTFIT_PART_ALIASES.filter(([, id]) => labels.has(id)));
+        for (const [id, name] of labels) slotByName.set(name, id);
+        optionsByWardrobe.set(item.wardrobeId, { slotByName, options: wearSlotOptionsTpl(item.wardrobeId) });
+      }
+      const { slotByName, options } = optionsByWardrobe.get(item.wardrobeId);
       const parts = item.extra.outfitSplitParts ?? readOutfitSplitParts(item.desc, slotByName);
       if (!parts.length) continue;
       const groupIndex = draft.length;
@@ -13452,9 +14784,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       groups.push(`<fieldset class="outfit-split-group"><legend>${escapeHTML(item.title)}</legend>${parts.map((part, rowIndex) => {
         const child = getOutfitSplitChild(item.id, part.itemId);
         if (child) linkedIds.add(child.id);
-        const slot = child?.wearSlot || part.slot;
+        const slot = child?.wardrobeId === item.wardrobeId ? child.wearSlot : part.slot;
+        const removeOption = child ? `<option value="${OUTFIT_SPLIT_REMOVE_VALUE}">移除此子卡</option>` : '';
         return `<label class="outfit-split-row"><span>【${escapeHTML(part.label)}】${escapeHTML(part.text)}</span>
-          <select class="inp" data-split-group="${groupIndex}" data-split-row="${rowIndex}" data-split-slot="${escapeHTML(slot)}">${options}</select></label>`;
+          <select class="inp" data-split-group="${groupIndex}" data-split-row="${rowIndex}" data-split-slot="${escapeHTML(slot)}">${options}${removeOption}</select></label>`;
       }).join('')}</fieldset>`);
     }
     if (!draft.length) return showPanelNotice('所选服饰没有可拆分的部位标签。请在主描述中使用【上装】等标签。');
@@ -13464,7 +14797,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       const { splitGroup, splitRow, splitSlot } = select.dataset;
       const { item, parts } = draft[splitGroup];
       const child = getOutfitSplitChild(item.id, parts[splitRow].itemId);
-      select.options[0].textContent = child ? '移除此子卡' : '不拆分';
+      if (!child) select.options[0].textContent = '不拆分';
       select.value = splitSlot;
       if (select.selectedIndex < 0) select.selectedIndex = 0;
     }
@@ -13488,7 +14821,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const hasValidOutfitSplitSlots = slots => {
     const occupied = new Set();
     for (const slot of slots) {
-      if (!slot || slot === 'accessory') continue;
+      if (!slot || slot === 'accessory' || slot === OUTFIT_SPLIT_REMOVE_VALUE) continue;
       if (occupied.has(slot)) return false;
       occupied.add(slot);
     }
@@ -13521,19 +14854,20 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 
       const nextParts = parts.map((part, row) => {
         const child = getOutfitSplitChild(item.id, part.itemId);
-        const slot = undo ? '' : slots[row];
-        if (!slot) {
+        const slot = slots?.[row] ?? '';
+        // 分类被清空的现有子卡要保留，只有主动选择移除或撤销拆分才删除它。
+        if (undo || slot === OUTFIT_SPLIT_REMOVE_VALUE || (!child && !slot)) {
           if (child) removed.add(child.id);
           return { ...part, slot, itemId: null };
         }
         if (child) {
-          // 部位由拆分表调整，子卡的自填标题、描述、图片和独立归属保留。
-          if (slot !== child.wearSlot) updates.set(child.id, { ...child, wearSlot: slot });
+          // 子卡移到别柜后使用自己的部位配置，母卡拆分只改当前衣柜的引用。
+          if (child.wardrobeId === item.wardrobeId && slot !== child.wearSlot) updates.set(child.id, { ...child, wearSlot: slot });
           return { ...part, slot, itemId: child.id };
         }
         const itemId = createId('WD-part-');
         updates.set(itemId, {
-          ...createItem(itemId, item.wardrobeId), title: `${item.title} · ${wearSlotLabel(slot)}`, desc: part.text,
+          ...createItem(itemId, item.wardrobeId), title: `${item.title} · ${wearSlotLabel(slot, item.wardrobeId)}`, desc: part.text,
           owner: item.owner, category: item.category, rating: item.rating, wearSlot: slot,
           extra: { outfitSplitParentId: item.id },
         });
@@ -13731,14 +15065,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!el) return;
     const act = el.dataset.ui;
 
-    if (act === 'fab-toggle-plugin') {
-      setPluginEnabled(!pluginEnabled);
-      return;
-    }
-    if (act === 'fab-open-wardrobe') {
-      open(fabBall);
-      return;
-    }
     if (MODAL_MAP[act]) {
       e.stopPropagation();
       openModal(MODAL_MAP[act]);
@@ -13821,6 +15147,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       case 'open-cat-mgr':
         openCategoryManager();
         break;
+      case 'confirm-category-delete':
+        confirmCategoryDeletion();
+        break;
       case 'open-gallery-tags':
         openGalleryTagManager();
         break;
@@ -13852,6 +15181,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       case 'export-wardrobe-zip':
         void prepareWardrobeExport(act === 'export-wardrobe-zip' ? 'zip' : 'json');
         break;
+      case 'choose-wardrobe-import-layout':
+        void chooseWardrobeImportLayout(el.dataset.layout);
+        break;
       case 'apply-wardrobe-import':
         void applyWardrobeImport(el.dataset.duplicateChoice);
         break;
@@ -13860,9 +15192,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         break;
       case 'io-home':
         resetBackupPanel();
-        break;
-      case 'toggle-inspector':
-        setInspectorExpanded(el.getAttribute('aria-expanded') === 'false');
         break;
       case 'insp-restore':
         restoreInspector();
@@ -13908,7 +15237,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         break;
       case 'wardrobe-mgr-goto-wardrobes':
         switchWardrobeManagerTab('wardrobes');
-        createName.focus();
+        focusTextField(createName);
         break;
       case 'wardrobe-group-cancel':
         closeWardrobeGroupEditor();
@@ -14073,11 +15402,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         if (inspectorDraft) toggleInspectorWorldbook();
         break;
       case 'toggle-fab-visible':
+      case 'toggle-fab-snap':
       case 'toggle-blur-r18':
       case 'toggle-show-tags':
         if (el.hasAttribute('aria-invalid')) clearModalToast(settingsDialog);
         setSettingSwitch(el, !el.classList.contains('on'));
-        if (act === 'toggle-fab-visible') previewFabSize();
+        if (act === 'toggle-fab-visible' || act === 'toggle-fab-snap') previewFabSize();
         else previewPrivacyDisplay();
         break;
       case 'choose-inspector-image':
@@ -14143,15 +15473,19 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         }
         {
           const id = el.dataset.id;
-          /** 打开卡片详情，并让窄屏用户可以用返回按钮回到卡片。 */
+          // 再次点击当前已打开的同一件服饰时收回属性面板（存在未保存修改时仍走草稿确认）。
+          if (!inspector.hidden && activeItemId === id && !inspectorDraft?.isNew) {
+            leaveInspector(() => closeInspector());
+            break;
+          }
+          /** @returns {void} 打开卡片详情，窄屏的画廊被详情替代时将焦点移到返回键。 */
           const showDetail = () => {
             selectCard(id);
             detailTrigger = cardsById.get(id)?.querySelector('.cmeta-t');
             panel.classList.add('detail-open');
             if (narrowLayout.matches) backButton.focus();
           };
-          if (inspectorDraft?.item.id === id) showDetail();
-          else leaveInspector(showDetail);
+          leaveInspector(showDetail);
         }
         break;
       case 'close-detail':
@@ -14159,6 +15493,18 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         break;
       case 'owner-tab':
         selectGalleryOwner(el.dataset.owner);
+        break;
+      case 'mobile-toggle-owner':
+        toggleMobileOwner();
+        break;
+      case 'mobile-cycle-affil':
+        cycleMobileAffiliation();
+        break;
+      case 'mobile-toggle-fav':
+        toggleMobileFavorite();
+        break;
+      case 'toggle-mobile-search':
+        setMobileSearchExpanded(!mobileSearchExpanded);
         break;
       case 'gallery-quick':
       case 'gallery-category':
@@ -14203,7 +15549,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   function open(trigger = sh.activeElement ?? PD.activeElement) {
     if (panel.open) return;
-    if (trigger === fabBall) setFabMenu(false);
     panelTrigger = trigger;
     overlay.hidden = false;
     panel.showModal();
@@ -14213,7 +15558,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     // 原生模态框先完成聚焦，再填充卡片，避免聚焦阶段同步布局整座画廊。
     if (!galleryCounts) {
       renderWardrobeOptions();
-      refreshWardrobeView(true);
+      refreshWardrobeView(false);
     }
   }
 
@@ -14259,8 +15604,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     }
     if (wardrobeDeleteDialog.open) closeModal(wardrobeDeleteDialog);
     if (themeDeleteDialog.open) closeModal(themeDeleteDialog);
+    if (categoryDeleteDialog.open) closeModal(categoryDeleteDialog);
     closeModal();
     clearInspectorImagePreviews();
+    closeInspector();
     panel.close();
     overlay.hidden = true;
     if (panelTrigger?.isConnected) panelTrigger.focus();
@@ -14296,10 +15643,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   /** 同步悬浮球状态和酒馆扩展菜单。关闭时停止入口轮询，悬浮球仍可打开衣柜。 */
   const applyPluginEnabled = () => {
     $('fabDot').classList.toggle('off', !pluginEnabled);
-    const badge = $('fabPluginState');
-    badge.textContent = pluginEnabled ? '已开启' : '已关闭';
-    badge.classList.toggle('off', !pluginEnabled);
-    fabMenu.querySelector('[data-ui="fab-toggle-plugin"]').setAttribute('aria-pressed', String(pluginEnabled));
+    fabBall.setAttribute('aria-description', pluginEnabled ? '插件功能已开启' : '插件功能已关闭');
     if (pluginEnabled) {
       clearPanelNotice();
       ensureMenuItem();
@@ -14311,7 +15655,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     }
   };
 
-  /** @param {boolean} enabled 要保存的启停状态。 @returns {void} 存储不可用时也会应用本页状态。 */
+  /** @param {boolean} enabled 要保存的启停状态。 @returns {boolean} 是否成功持久化，存储不可用时仍应用本页状态。 */
   const setPluginEnabled = enabled => {
     pluginEnabled = enabled;
     // 关闭即撤销本轮许可，重新开启只影响新的主聊天轮次。
@@ -14319,9 +15663,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     applyPluginEnabled();
     try {
       P.localStorage.setItem(ENABLED_KEY, String(enabled));
-      $('fabPluginError').hidden = true;
+      return true;
     } catch {
-      $('fabPluginError').hidden = false;
+      return false;
     }
   };
   const MAIN_CHAT_QUOTE = /《[^》\n]+》|「[^」\n]+」|“[^”\n]+”|"[^"\n]+"/gu;
