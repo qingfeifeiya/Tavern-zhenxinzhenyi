@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      2.3.7
+// @version      2.3.8
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -24,7 +24,7 @@ JSZip uses the library pako released under the MIT license :
 https://github.com/nodeca/pako/blob/main/LICENSE
 */
 
-!function(e){if("object"==typeof exports&&"undefined"!=typeof module)module.exports=e();else if("function"==typeof define&&define.amd)define([],e);else{("undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof self?self:this).JSZip=e()}}(function(){return function s(a,o,h){function u(r,e){if(!o[r]){if(!a[r]){var t="function"==typeof require&&require;if(!e&&t)return t(r,!0);if(l)return l(r,!0);var n=new Error("Cannot find module '"+r+"'");throw n.code="MODULE_NOT_FOUND",n}var i=o[r]={exports:{}};a[r][0].call(i.exports,function(e){var t=a[r][1][e];return u(t||e)},i,i.exports,s,a,o,h)}return o[r].exports}for(var l="function"==typeof require&&require,e=0;e<h.length;e++)u(h[e]);return u}({1:[function(e,t,r){"use strict";var d=e("./utils"),c=e("./support"),p="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";r.encode=function(e){for(var t,r,n,i,s,a,o,h=[],u=0,l=e.length,f=l,c="string"!==d.getTypeOf(e);u<e.length;)f=l-u,n=c?(t=e[u++],r=u<l?e[u++]:0,u<l?e[u++]:0):(t=e.charCodeAt(u++),r=u<l?e.charCodeAt(u++):0,u<l?e.charCodeAt(u++):0),i=t>>2,s=(3&t)<<4|r>>4,a=1<f?(15&r)<<2|n>>6:64,o=2<f?63&n:64,h.push(p.charAt(i)+p.charAt(s)+p.charAt(a)+p.charAt(o));return h.join("")},r.decode=function(e){var t,r,n,i,s,a,o=0,h=0,u="data:";if(e.substr(0,u.length)===u)throw new Error("Invalid base64 input, it looks like a data url.");var l,f=3*(e=e.replace(/[^A-Za-z0-9+/=]/g,"")).length/4;if(e.charAt(e.length-1)===p.charAt(64)&&f--,e.charAt(e.length-2)===p.charAt(64)&&f--,f%1!=0)throw new Error("Invalid base64 input, bad content length.");for(l=c.uint8array?new Uint8Array(0|f):new Array(0|f);o<e.length;)t=p.indexOf(e.charAt(o++))<<2|(i=p.indexOf(e.charAt(o++)))>>4,r=(15&i)<<4|(s=p.indexOf(e.charAt(o++)))>>2,n=(3&s)<<6|(a=p.indexOf(e.charAt(o++))),l[h++]=t,64!==s&&(l[h++]=r),64!==a&&(l[h++]=n);return l}},{"./support":30,"./utils":32}],2:[function(e,t,r){"use strict";var n=e("./external"),i=e("./stream/DataWorker"),s=e("./stream/Crc32Probe"),a=e("./stream/DataLengthProbe");function o(e,t,r,n,i){this.compressedSize=e,this.uncompressedSize=t,this.crc32=r,this.compression=n,this.compressedContent=i}o.prototype={getContentWorker:function(){var e=new i(n.Promise.resolve(this.compressedContent)).pipe(this.compression.uncompressWorker()).pipe(new a("data_length")),t=this;return e.on("end",function(){if(this.streamInfo.data_length!==t.uncompressedSize)throw new Error("Bug : uncompressed data size mismatch")}),e},getCompressedWorker:function(){return new i(n.Promise.resolve(this.compressedContent)).withStreamInfo("compressedSize",this.compressedSize).withStreamInfo("uncompressedSize",this.uncompressedSize).withStreamInfo("crc32",this.crc32).withStreamInfo("compression",this.compression)}},o.createWorkerFrom=function(e,t,r){return e.pipe(new s).pipe(new a("uncompressedSize")).pipe(t.compressWorker(r)).pipe(new a("compressedSize")).withStreamInfo("compression",t)},t.exports=o},{"./external":6,"./stream/Crc32Probe":25,"./stream/DataLengthProbe":26,"./stream/DataWorker":27}],3:[function(e,t,r){"use strict";var n=e("./stream/GenericWorker");r.STORE={magic:"\0\0",compressWorker:function(){return new n("STORE compression")},uncompressWorker:function(){return new n("STORE decompression")}},r.DEFLATE=e("./flate")},{"./flate":7,"./stream/GenericWorker":28}],4:[function(e,t,r){"use strict";var n=e("./utils");var o=function(){for(var e,t=[],r=0;r<256;r++){e=r;for(var n=0;n<8;n++)e=1&e?3988292384^e>>>1:e>>>1;t[r]=e}return t}();t.exports=function(e,t){return void 0!==e&&e.length?"string"!==n.getTypeOf(e)?function(e,t,r,n){var i=o,s=n+r;e^=-1;for(var a=n;a<s;a++)e=e>>>8^i[255&(e^t[a])];return-1^e}(0|t,e,e.length,0):function(e,t,r,n){var i=o,s=n+r;e^=-1;for(var a=n;a<s;a++)e=e>>>8^i[255&(e^t.charCodeAt(a))];return-1^e}(0|t,e,e.length,0):0}},{"./utils":32}],5:[function(e,t,r){"use strict";r.base64=!1,r.binary=!1,r.dir=!1,r.createFolders=!0,r.date=null,r.compression=null,r.compressionOptions=null,r.comment=null,r.unixPermissions=null,r.dosPermissions=null},{}],6:[function(e,t,r){"use strict";var n=null;n="undefined"!=typeof Promise?Promise:e("lie"),t.exports={Promise:n}},{lie:37}],7:[function(e,t,r){"use strict";var n="undefined"!=typeof Uint8Array&&"undefined"!=typeof Uint16Array&&"undefined"!=typeof Uint32Array,i=e("pako"),s=e("./utils"),a=e("./stream/GenericWorker"),o=n?"uint8array":"array";function h(e,t){a.call(this,"FlateWorker/"+e),this._pako=null,this._pakoAction=e,this._pakoOptions=t,this.meta={}}r.magic="\b\0",s.inherits(h,a),h.prototype.processChunk=function(e){this.meta=e.meta,null===this._pako&&this._createPako(),this._pako.push(s.transformTo(o,e.data),!1)},h.prototype.flush=function(){a.prototype.flush.call(this),null===this._pako&&this._createPako(),this._pako.push([],!0)},h.prototype.cleanUp=function(){a.prototype.cleanUp.call(this),this._pako=null},h.prototype._createPako=function(){this._pako=new i[this._pakoAction]({raw:!0,level:this._pakoOptions.level||-1});var t=this;this._pako.onData=function(e){t.push({data:e,meta:t.meta})}},r.compressWorker=function(e){return new h("Deflate",e)},r.uncompressWorker=function(){return new h("Inflate",{})}},{"./stream/GenericWorker":28,"./utils":32,pako:38}],8:[function(e,t,r){"use strict";function A(e,t){var r,n="";for(r=0;r<t;r++)n+=String.fromCharCode(255&e),e>>>=8;return n}function n(e,t,r,n,i,s){var a,o,h=e.file,u=e.compression,l=s!==O.utf8encode,f=I.transformTo("string",s(h.name)),c=I.transformTo("string",O.utf8encode(h.name)),d=h.comment,p=I.transformTo("string",s(d)),m=I.transformTo("string",O.utf8encode(d)),_=c.length!==h.name.length,g=m.length!==d.length,b="",v="",y="",w=h.dir,k=h.date,x={crc32:0,compressedSize:0,uncompressedSize:0};t&&!r||(x.crc32=e.crc32,x.compressedSize=e.compressedSize,x.uncompressedSize=e.uncompressedSize);var S=0;t&&(S|=8),l||!_&&!g||(S|=2048);var z=0,C=0;w&&(z|=16),"UNIX"===i?(C=798,z|=function(e,t){var r=e;return e||(r=t?16893:33204),(65535&r)<<16}(h.unixPermissions,w)):(C=20,z|=function(e){return 63&(e||0)}(h.dosPermissions)),a=k.getUTCHours(),a<<=6,a|=k.getUTCMinutes(),a<<=5,a|=k.getUTCSeconds()/2,o=k.getUTCFullYear()-1980,o<<=4,o|=k.getUTCMonth()+1,o<<=5,o|=k.getUTCDate(),_&&(v=A(1,1)+A(B(f),4)+c,b+="up"+A(v.length,2)+v),g&&(y=A(1,1)+A(B(p),4)+m,b+="uc"+A(y.length,2)+y);var E="";return E+="\n\0",E+=A(S,2),E+=u.magic,E+=A(a,2),E+=A(o,2),E+=A(x.crc32,4),E+=A(x.compressedSize,4),E+=A(x.uncompressedSize,4),E+=A(f.length,2),E+=A(b.length,2),{fileRecord:R.LOCAL_FILE_HEADER+E+f+b,dirRecord:R.CENTRAL_FILE_HEADER+A(C,2)+E+A(p.length,2)+"\0\0\0\0"+A(z,4)+A(n,4)+f+b+p}}var I=e("../utils"),i=e("../stream/GenericWorker"),O=e("../utf8"),B=e("../crc32"),R=e("../signature");function s(e,t,r,n){i.call(this,"ZipFileWorker"),this.bytesWritten=0,this.zipComment=t,this.zipPlatform=r,this.encodeFileName=n,this.streamFiles=e,this.accumulate=!1,this.contentBuffer=[],this.dirRecords=[],this.currentSourceOffset=0,this.entriesCount=0,this.currentFile=null,this._sources=[]}I.inherits(s,i),s.prototype.push=function(e){var t=e.meta.percent||0,r=this.entriesCount,n=this._sources.length;this.accumulate?this.contentBuffer.push(e):(this.bytesWritten+=e.data.length,i.prototype.push.call(this,{data:e.data,meta:{currentFile:this.currentFile,percent:r?(t+100*(r-n-1))/r:100}}))},s.prototype.openedSource=function(e){this.currentSourceOffset=this.bytesWritten,this.currentFile=e.file.name;var t=this.streamFiles&&!e.file.dir;if(t){var r=n(e,t,!1,this.currentSourceOffset,this.zipPlatform,this.encodeFileName);this.push({data:r.fileRecord,meta:{percent:0}})}else this.accumulate=!0},s.prototype.closedSource=function(e){this.accumulate=!1;var t=this.streamFiles&&!e.file.dir,r=n(e,t,!0,this.currentSourceOffset,this.zipPlatform,this.encodeFileName);if(this.dirRecords.push(r.dirRecord),t)this.push({data:function(e){return R.DATA_DESCRIPTOR+A(e.crc32,4)+A(e.compressedSize,4)+A(e.uncompressedSize,4)}(e),meta:{percent:100}});else for(this.push({data:r.fileRecord,meta:{percent:0}});this.contentBuffer.length;)this.push(this.contentBuffer.shift());this.currentFile=null},s.prototype.flush=function(){for(var e=this.bytesWritten,t=0;t<this.dirRecords.length;t++)this.push({data:this.dirRecords[t],meta:{percent:100}});var r=this.bytesWritten-e,n=function(e,t,r,n,i){var s=I.transformTo("string",i(n));return R.CENTRAL_DIRECTORY_END+"\0\0\0\0"+A(e,2)+A(e,2)+A(t,4)+A(r,4)+A(s.length,2)+s}(this.dirRecords.length,r,e,this.zipComment,this.encodeFileName);this.push({data:n,meta:{percent:100}})},s.prototype.prepareNextSource=function(){this.previous=this._sources.shift(),this.openedSource(this.previous.streamInfo),this.isPaused?this.previous.pause():this.previous.resume()},s.prototype.registerPrevious=function(e){this._sources.push(e);var t=this;return e.on("data",function(e){t.processChunk(e)}),e.on("end",function(){t.closedSource(t.previous.streamInfo),t._sources.length?t.prepareNextSource():t.end()}),e.on("error",function(e){t.error(e)}),this},s.prototype.resume=function(){return!!i.prototype.resume.call(this)&&(!this.previous&&this._sources.length?(this.prepareNextSource(),!0):this.previous||this._sources.length||this.generatedError?void 0:(this.end(),!0))},s.prototype.error=function(e){var t=this._sources;if(!i.prototype.error.call(this,e))return!1;for(var r=0;r<t.length;r++)try{t[r].error(e)}catch(e){}return!0},s.prototype.lock=function(){i.prototype.lock.call(this);for(var e=this._sources,t=0;t<e.length;t++)e[t].lock()},t.exports=s},{"../crc32":4,"../signature":23,"../stream/GenericWorker":28,"../utf8":31,"../utils":32}],9:[function(e,t,r){"use strict";var u=e("../compressions"),n=e("./ZipFileWorker");r.generateWorker=function(e,a,t){var o=new n(a.streamFiles,t,a.platform,a.encodeFileName),h=0;try{e.forEach(function(e,t){h++;var r=function(e,t){var r=e||t,n=u[r];if(!n)throw new Error(r+" is not a valid compression method !");return n}(t.options.compression,a.compression),n=t.options.compressionOptions||a.compressionOptions||{},i=t.dir,s=t.date;t._compressWorker(r,n).withStreamInfo("file",{name:e,dir:i,date:s,comment:t.comment||"",unixPermissions:t.unixPermissions,dosPermissions:t.dosPermissions}).pipe(o)}),o.entriesCount=h}catch(e){o.error(e)}return o}},{"../compressions":3,"./ZipFileWorker":8}],10:[function(e,t,r){"use strict";function n(){if(!(this instanceof n))return new n;if(arguments.length)throw new Error("The constructor with parameters has been removed in JSZip 3.0, please check the upgrade guide.");this.files=Object.create(null),this.comment=null,this.root="",this.clone=function(){var e=new n;for(var t in this)"function"!=typeof this[t]&&(e[t]=this[t]);return e}}(n.prototype=e("./object")).loadAsync=e("./load"),n.support=e("./support"),n.defaults=e("./defaults"),n.version="3.10.2",n.loadAsync=function(e,t){return(new n).loadAsync(e,t)},n.external=e("./external"),t.exports=n},{"./defaults":5,"./external":6,"./load":11,"./object":15,"./support":30}],11:[function(e,t,r){"use strict";var u=e("./utils"),i=e("./external"),n=e("./utf8"),s=e("./zipEntries"),a=e("./stream/Crc32Probe"),l=e("./nodejsUtils");function f(n){return new i.Promise(function(e,t){var r=n.decompressed.getContentWorker().pipe(new a);r.on("error",function(e){t(e)}).on("end",function(){r.streamInfo.crc32!==n.decompressed.crc32?t(new Error("Corrupted zip : CRC32 mismatch")):e()}).resume()})}t.exports=function(e,o){var h=this;return o=u.extend(o||{},{base64:!1,checkCRC32:!1,optimizedBinaryString:!1,createFolders:!1,decodeFileName:n.utf8decode}),l.isNode&&l.isStream(e)?i.Promise.reject(new Error("JSZip can't accept a stream when loading a zip file.")):u.prepareContent("the loaded zip file",e,!0,o.optimizedBinaryString,o.base64).then(function(e){var t=new s(o);return t.load(e),t}).then(function(e){var t=[i.Promise.resolve(e)],r=e.files;if(o.checkCRC32)for(var n=0;n<r.length;n++)t.push(f(r[n]));return i.Promise.all(t)}).then(function(e){for(var t=e.shift(),r=t.files,n=0;n<r.length;n++){var i=r[n],s=i.fileNameStr,a=u.resolve(i.fileNameStr);h.file(a,i.decompressed,{binary:!0,optimizedBinaryString:!0,date:i.date,dir:i.dir,comment:i.fileCommentStr.length?i.fileCommentStr:null,unixPermissions:i.unixPermissions,dosPermissions:i.dosPermissions,createFolders:o.createFolders}),i.dir||(h.file(a).unsafeOriginalName=s)}return t.zipComment.length&&(h.comment=t.zipComment),h})}},{"./external":6,"./nodejsUtils":14,"./stream/Crc32Probe":25,"./utf8":31,"./utils":32,"./zipEntries":33}],12:[function(e,t,r){"use strict";var n=e("../utils"),i=e("../stream/GenericWorker");function s(e,t){i.call(this,"Nodejs stream input adapter for "+e),this._upstreamEnded=!1,this._bindStream(t)}n.inherits(s,i),s.prototype._bindStream=function(e){var t=this;(this._stream=e).pause(),e.on("data",function(e){t.push({data:e,meta:{percent:0}})}).on("error",function(e){t.isPaused?this.generatedError=e:t.error(e)}).on("end",function(){t.isPaused?t._upstreamEnded=!0:t.end()})},s.prototype.pause=function(){return!!i.prototype.pause.call(this)&&(this._stream.pause(),!0)},s.prototype.resume=function(){return!!i.prototype.resume.call(this)&&(this._upstreamEnded?this.end():this._stream.resume(),!0)},t.exports=s},{"../stream/GenericWorker":28,"../utils":32}],13:[function(e,t,r){"use strict";var i=e("readable-stream").Readable;function n(e,t,r){i.call(this,t),this._helper=e;var n=this;e.on("data",function(e,t){n.push(e)||n._helper.pause(),r&&r(t)}).on("error",function(e){n.emit("error",e)}).on("end",function(){n.push(null)})}e("../utils").inherits(n,i),n.prototype._read=function(){this._helper.resume()},t.exports=n},{"../utils":32,"readable-stream":16}],14:[function(e,t,r){"use strict";t.exports={isNode:"undefined"!=typeof Buffer,newBufferFrom:function(e,t){if(Buffer.from&&Buffer.from!==Uint8Array.from)return Buffer.from(e,t);if("number"==typeof e)throw new Error('The "data" argument must not be a number');return new Buffer(e,t)},allocBuffer:function(e){if(Buffer.alloc)return Buffer.alloc(e);var t=new Buffer(e);return t.fill(0),t},isBuffer:function(e){return Buffer.isBuffer(e)},isStream:function(e){return e&&"function"==typeof e.on&&"function"==typeof e.pause&&"function"==typeof e.resume}}},{}],15:[function(e,t,r){"use strict";function s(e,t,r){var n,i=u.getTypeOf(t),s=u.extend(r||{},f);s.date=s.date||new Date,null!==s.compression&&(s.compression=s.compression.toUpperCase()),"string"==typeof s.unixPermissions&&(s.unixPermissions=parseInt(s.unixPermissions,8)),s.unixPermissions&&16384&s.unixPermissions&&(s.dir=!0),s.dosPermissions&&16&s.dosPermissions&&(s.dir=!0),s.dir&&(e=g(e)),s.createFolders&&(n=_(e))&&b.call(this,n,!0);var a="string"===i&&!1===s.binary&&!1===s.base64;r&&void 0!==r.binary||(s.binary=!a),(t instanceof c&&0===t.uncompressedSize||s.dir||!t||0===t.length)&&(s.base64=!1,s.binary=!0,t="",s.compression="STORE",i="string");var o=null;o=t instanceof c||t instanceof l?t:p.isNode&&p.isStream(t)?new m(e,t):u.prepareContent(e,t,s.binary,s.optimizedBinaryString,s.base64);var h=new d(e,o,s);this.files[e]=h}var i=e("./utf8"),u=e("./utils"),l=e("./stream/GenericWorker"),a=e("./stream/StreamHelper"),f=e("./defaults"),c=e("./compressedObject"),d=e("./zipObject"),o=e("./generate"),p=e("./nodejsUtils"),m=e("./nodejs/NodejsStreamInputAdapter"),_=function(e){"/"===e.slice(-1)&&(e=e.substring(0,e.length-1));var t=e.lastIndexOf("/");return 0<t?e.substring(0,t):""},g=function(e){return"/"!==e.slice(-1)&&(e+="/"),e},b=function(e,t){return t=void 0!==t?t:f.createFolders,e=g(e),this.files[e]||s.call(this,e,null,{dir:!0,createFolders:t}),this.files[e]};function h(e){return"[object RegExp]"===Object.prototype.toString.call(e)}var n={load:function(){throw new Error("This method has been removed in JSZip 3.0, please check the upgrade guide.")},forEach:function(e){var t,r,n;for(t in this.files)n=this.files[t],(r=t.slice(this.root.length,t.length))&&t.slice(0,this.root.length)===this.root&&e(r,n)},filter:function(r){var n=[];return this.forEach(function(e,t){r(e,t)&&n.push(t)}),n},file:function(e,t,r){if(1!==arguments.length)return e=this.root+e,s.call(this,e,t,r),this;if(h(e)){var n=e;return this.filter(function(e,t){return!t.dir&&n.test(e)})}var i=this.files[this.root+e];return i&&!i.dir?i:null},folder:function(r){if(!r)return this;if(h(r))return this.filter(function(e,t){return t.dir&&r.test(e)});var e=this.root+r,t=b.call(this,e),n=this.clone();return n.root=t.name,n},remove:function(r){r=this.root+r;var e=this.files[r];if(e||("/"!==r.slice(-1)&&(r+="/"),e=this.files[r]),e&&!e.dir)delete this.files[r];else for(var t=this.filter(function(e,t){return t.name.slice(0,r.length)===r}),n=0;n<t.length;n++)delete this.files[t[n].name];return this},generate:function(){throw new Error("This method has been removed in JSZip 3.0, please check the upgrade guide.")},generateInternalStream:function(e){var t,r={};try{if((r=u.extend(e||{},{streamFiles:!1,compression:"STORE",compressionOptions:null,type:"",platform:"DOS",comment:null,mimeType:"application/zip",encodeFileName:i.utf8encode})).type=r.type.toLowerCase(),r.compression=r.compression.toUpperCase(),"binarystring"===r.type&&(r.type="string"),!r.type)throw new Error("No output type specified.");u.checkSupport(r.type),"darwin"!==r.platform&&"freebsd"!==r.platform&&"linux"!==r.platform&&"sunos"!==r.platform||(r.platform="UNIX"),"win32"===r.platform&&(r.platform="DOS");var n=r.comment||this.comment||"";t=o.generateWorker(this,r,n)}catch(e){(t=new l("error")).error(e)}return new a(t,r.type||"string",r.mimeType)},generateAsync:function(e,t){return this.generateInternalStream(e).accumulate(t)},generateNodeStream:function(e,t){return(e=e||{}).type||(e.type="nodebuffer"),this.generateInternalStream(e).toNodejsStream(t)}};t.exports=n},{"./compressedObject":2,"./defaults":5,"./generate":9,"./nodejs/NodejsStreamInputAdapter":12,"./nodejsUtils":14,"./stream/GenericWorker":28,"./stream/StreamHelper":29,"./utf8":31,"./utils":32,"./zipObject":35}],16:[function(e,t,r){"use strict";t.exports=e("stream")},{stream:void 0}],17:[function(e,t,r){"use strict";var n=e("./DataReader");function i(e){n.call(this,e);for(var t=0;t<this.data.length;t++)e[t]=255&e[t]}e("../utils").inherits(i,n),i.prototype.byteAt=function(e){return this.data[this.zero+e]},i.prototype.lastIndexOfSignature=function(e){for(var t=e.charCodeAt(0),r=e.charCodeAt(1),n=e.charCodeAt(2),i=e.charCodeAt(3),s=this.length-4;0<=s;--s)if(this.data[s]===t&&this.data[s+1]===r&&this.data[s+2]===n&&this.data[s+3]===i)return s-this.zero;return-1},i.prototype.readAndCheckSignature=function(e){var t=e.charCodeAt(0),r=e.charCodeAt(1),n=e.charCodeAt(2),i=e.charCodeAt(3),s=this.readData(4);return t===s[0]&&r===s[1]&&n===s[2]&&i===s[3]},i.prototype.readData=function(e){if(this.checkOffset(e),0===e)return[];var t=this.data.slice(this.zero+this.index,this.zero+this.index+e);return this.index+=e,t},t.exports=i},{"../utils":32,"./DataReader":18}],18:[function(e,t,r){"use strict";var n=e("../utils");function i(e){this.data=e,this.length=e.length,this.index=0,this.zero=0}i.prototype={checkOffset:function(e){this.checkIndex(this.index+e)},checkIndex:function(e){if(this.length<this.zero+e||e<0)throw new Error("End of data reached (data length = "+this.length+", asked index = "+e+"). Corrupted zip ?")},setIndex:function(e){this.checkIndex(e),this.index=e},skip:function(e){this.setIndex(this.index+e)},byteAt:function(){},readInt:function(e){var t,r=0;for(this.checkOffset(e),t=this.index+e-1;t>=this.index;t--)r=(r<<8)+this.byteAt(t);return this.index+=e,r},readString:function(e){return n.transformTo("string",this.readData(e))},readData:function(){},lastIndexOfSignature:function(){},readAndCheckSignature:function(){},readDate:function(){var e=this.readInt(4);return new Date(Date.UTC(1980+(e>>25&127),(e>>21&15)-1,e>>16&31,e>>11&31,e>>5&63,(31&e)<<1))}},t.exports=i},{"../utils":32}],19:[function(e,t,r){"use strict";var n=e("./Uint8ArrayReader");function i(e){n.call(this,e)}e("../utils").inherits(i,n),i.prototype.readData=function(e){this.checkOffset(e);var t=this.data.slice(this.zero+this.index,this.zero+this.index+e);return this.index+=e,t},t.exports=i},{"../utils":32,"./Uint8ArrayReader":21}],20:[function(e,t,r){"use strict";var n=e("./DataReader");function i(e){n.call(this,e)}e("../utils").inherits(i,n),i.prototype.byteAt=function(e){return this.data.charCodeAt(this.zero+e)},i.prototype.lastIndexOfSignature=function(e){return this.data.lastIndexOf(e)-this.zero},i.prototype.readAndCheckSignature=function(e){return e===this.readData(4)},i.prototype.readData=function(e){this.checkOffset(e);var t=this.data.slice(this.zero+this.index,this.zero+this.index+e);return this.index+=e,t},t.exports=i},{"../utils":32,"./DataReader":18}],21:[function(e,t,r){"use strict";var n=e("./ArrayReader");function i(e){n.call(this,e)}e("../utils").inherits(i,n),i.prototype.readData=function(e){if(this.checkOffset(e),0===e)return new Uint8Array(0);var t=this.data.subarray(this.zero+this.index,this.zero+this.index+e);return this.index+=e,t},t.exports=i},{"../utils":32,"./ArrayReader":17}],22:[function(e,t,r){"use strict";var n=e("../utils"),i=e("../support"),s=e("./ArrayReader"),a=e("./StringReader"),o=e("./NodeBufferReader"),h=e("./Uint8ArrayReader");t.exports=function(e){var t=n.getTypeOf(e);return n.checkSupport(t),"string"!==t||i.uint8array?"nodebuffer"===t?new o(e):i.uint8array?new h(n.transformTo("uint8array",e)):new s(n.transformTo("array",e)):new a(e)}},{"../support":30,"../utils":32,"./ArrayReader":17,"./NodeBufferReader":19,"./StringReader":20,"./Uint8ArrayReader":21}],23:[function(e,t,r){"use strict";r.LOCAL_FILE_HEADER="PK",r.CENTRAL_FILE_HEADER="PK",r.CENTRAL_DIRECTORY_END="PK",r.ZIP64_CENTRAL_DIRECTORY_LOCATOR="PK ",r.ZIP64_CENTRAL_DIRECTORY_END="PK",r.DATA_DESCRIPTOR="PK \b"},{}],24:[function(e,t,r){"use strict";var n=e("./GenericWorker"),i=e("../utils");function s(e){n.call(this,"ConvertWorker to "+e),this.destType=e}i.inherits(s,n),s.prototype.processChunk=function(e){this.push({data:i.transformTo(this.destType,e.data),meta:e.meta})},t.exports=s},{"../utils":32,"./GenericWorker":28}],25:[function(e,t,r){"use strict";var n=e("./GenericWorker"),i=e("../crc32");function s(){n.call(this,"Crc32Probe"),this.withStreamInfo("crc32",0)}e("../utils").inherits(s,n),s.prototype.processChunk=function(e){this.streamInfo.crc32=i(e.data,this.streamInfo.crc32||0),this.push(e)},t.exports=s},{"../crc32":4,"../utils":32,"./GenericWorker":28}],26:[function(e,t,r){"use strict";var n=e("../utils"),i=e("./GenericWorker");function s(e){i.call(this,"DataLengthProbe for "+e),this.propName=e,this.withStreamInfo(e,0)}n.inherits(s,i),s.prototype.processChunk=function(e){if(e){var t=this.streamInfo[this.propName]||0;this.streamInfo[this.propName]=t+e.data.length}i.prototype.processChunk.call(this,e)},t.exports=s},{"../utils":32,"./GenericWorker":28}],27:[function(e,t,r){"use strict";var n=e("../utils"),i=e("./GenericWorker");function s(e){i.call(this,"DataWorker");var t=this;this.dataIsReady=!1,this.index=0,this.max=0,this.data=null,this.type="",this._tickScheduled=!1,e.then(function(e){t.dataIsReady=!0,t.data=e,t.max=e&&e.length||0,t.type=n.getTypeOf(e),t.isPaused||t._tickAndRepeat()},function(e){t.error(e)})}n.inherits(s,i),s.prototype.cleanUp=function(){i.prototype.cleanUp.call(this),this.data=null},s.prototype.resume=function(){return!!i.prototype.resume.call(this)&&(!this._tickScheduled&&this.dataIsReady&&(this._tickScheduled=!0,n.delay(this._tickAndRepeat,[],this)),!0)},s.prototype._tickAndRepeat=function(){this._tickScheduled=!1,this.isPaused||this.isFinished||(this._tick(),this.isFinished||(n.delay(this._tickAndRepeat,[],this),this._tickScheduled=!0))},s.prototype._tick=function(){if(this.isPaused||this.isFinished)return!1;var e=null,t=Math.min(this.max,this.index+16384);if(this.index>=this.max)return this.end();switch(this.type){case"string":e=this.data.substring(this.index,t);break;case"uint8array":e=this.data.subarray(this.index,t);break;case"array":case"nodebuffer":e=this.data.slice(this.index,t)}return this.index=t,this.push({data:e,meta:{percent:this.max?this.index/this.max*100:0}})},t.exports=s},{"../utils":32,"./GenericWorker":28}],28:[function(e,t,r){"use strict";function n(e){this.name=e||"default",this.streamInfo={},this.generatedError=null,this.extraStreamInfo={},this.isPaused=!0,this.isFinished=!1,this.isLocked=!1,this._listeners={data:[],end:[],error:[]},this.previous=null}n.prototype={push:function(e){this.emit("data",e)},end:function(){if(this.isFinished)return!1;this.flush();try{this.emit("end"),this.cleanUp(),this.isFinished=!0}catch(e){this.emit("error",e)}return!0},error:function(e){return!this.isFinished&&(this.isPaused?this.generatedError=e:(this.isFinished=!0,this.emit("error",e),this.previous&&this.previous.error(e),this.cleanUp()),!0)},on:function(e,t){return this._listeners[e].push(t),this},cleanUp:function(){this.streamInfo=this.generatedError=this.extraStreamInfo=null,this._listeners=[]},emit:function(e,t){if(this._listeners[e])for(var r=0;r<this._listeners[e].length;r++)this._listeners[e][r].call(this,t)},pipe:function(e){return e.registerPrevious(this)},registerPrevious:function(e){if(this.isLocked)throw new Error("The stream '"+this+"' has already been used.");this.streamInfo=e.streamInfo,this.mergeStreamInfo(),this.previous=e;var t=this;return e.on("data",function(e){t.processChunk(e)}),e.on("end",function(){t.end()}),e.on("error",function(e){t.error(e)}),this},pause:function(){return!this.isPaused&&!this.isFinished&&(this.isPaused=!0,this.previous&&this.previous.pause(),!0)},resume:function(){if(!this.isPaused||this.isFinished)return!1;var e=this.isPaused=!1;return this.generatedError&&(this.error(this.generatedError),e=!0),this.previous&&this.previous.resume(),!e},flush:function(){},processChunk:function(e){this.push(e)},withStreamInfo:function(e,t){return this.extraStreamInfo[e]=t,this.mergeStreamInfo(),this},mergeStreamInfo:function(){for(var e in this.extraStreamInfo)Object.prototype.hasOwnProperty.call(this.extraStreamInfo,e)&&(this.streamInfo[e]=this.extraStreamInfo[e])},lock:function(){if(this.isLocked)throw new Error("The stream '"+this+"' has already been used.");this.isLocked=!0,this.previous&&this.previous.lock()},toString:function(){var e="Worker "+this.name;return this.previous?this.previous+" -> "+e:e}},t.exports=n},{}],29:[function(e,t,r){"use strict";var h=e("../utils"),i=e("./ConvertWorker"),s=e("./GenericWorker"),u=e("../base64"),n=e("../support"),a=e("../external"),o=null;if(n.nodestream)try{o=e("../nodejs/NodejsStreamOutputAdapter")}catch(e){}function l(e,o){return new a.Promise(function(t,r){var n=[],i=e._internalType,s=e._outputType,a=e._mimeType;e.on("data",function(e,t){n.push(e),o&&o(t)}).on("error",function(e){n=[],r(e)}).on("end",function(){try{var e=function(e,t,r){switch(e){case"blob":return h.newBlob(h.transformTo("arraybuffer",t),r);case"base64":return u.encode(t);default:return h.transformTo(e,t)}}(s,function(e,t){var r,n=0,i=null,s=0;for(r=0;r<t.length;r++)s+=t[r].length;switch(e){case"string":return t.join("");case"array":return Array.prototype.concat.apply([],t);case"uint8array":for(i=new Uint8Array(s),r=0;r<t.length;r++)i.set(t[r],n),n+=t[r].length;return i;case"nodebuffer":return Buffer.concat(t);default:throw new Error("concat : unsupported type '"+e+"'")}}(i,n),a);t(e)}catch(e){r(e)}n=[]}).resume()})}function f(e,t,r){var n=t;switch(t){case"blob":case"arraybuffer":n="uint8array";break;case"base64":n="string"}try{this._internalType=n,this._outputType=t,this._mimeType=r,h.checkSupport(n),this._worker=e.pipe(new i(n)),e.lock()}catch(e){this._worker=new s("error"),this._worker.error(e)}}f.prototype={accumulate:function(e){return l(this,e)},on:function(e,t){var r=this;return"data"===e?this._worker.on(e,function(e){t.call(r,e.data,e.meta)}):this._worker.on(e,function(){h.delay(t,arguments,r)}),this},resume:function(){return h.delay(this._worker.resume,[],this._worker),this},pause:function(){return this._worker.pause(),this},toNodejsStream:function(e){if(h.checkSupport("nodestream"),"nodebuffer"!==this._outputType)throw new Error(this._outputType+" is not supported by this method");return new o(this,{objectMode:"nodebuffer"!==this._outputType},e)}},t.exports=f},{"../base64":1,"../external":6,"../nodejs/NodejsStreamOutputAdapter":13,"../support":30,"../utils":32,"./ConvertWorker":24,"./GenericWorker":28}],30:[function(e,t,r){"use strict";if(r.base64=!0,r.array=!0,r.string=!0,r.arraybuffer="undefined"!=typeof ArrayBuffer&&"undefined"!=typeof Uint8Array,r.nodebuffer="undefined"!=typeof Buffer,r.uint8array="undefined"!=typeof Uint8Array,"undefined"==typeof ArrayBuffer)r.blob=!1;else{var n=new ArrayBuffer(0);try{r.blob=0===new Blob([n],{type:"application/zip"}).size}catch(e){try{var i=new(self.BlobBuilder||self.WebKitBlobBuilder||self.MozBlobBuilder||self.MSBlobBuilder);i.append(n),r.blob=0===i.getBlob("application/zip").size}catch(e){r.blob=!1}}}try{r.nodestream=!!e("readable-stream").Readable}catch(e){r.nodestream=!1}},{"readable-stream":16}],31:[function(e,t,s){"use strict";for(var o=e("./utils"),h=e("./support"),r=e("./nodejsUtils"),n=e("./stream/GenericWorker"),u=new Array(256),i=0;i<256;i++)u[i]=252<=i?6:248<=i?5:240<=i?4:224<=i?3:192<=i?2:1;u[254]=u[254]=1;function a(){n.call(this,"utf-8 decode"),this.leftOver=null}function l(){n.call(this,"utf-8 encode")}s.utf8encode=function(e){return h.nodebuffer?r.newBufferFrom(e,"utf-8"):function(e){var t,r,n,i,s,a=e.length,o=0;for(i=0;i<a;i++)55296==(64512&(r=e.charCodeAt(i)))&&i+1<a&&56320==(64512&(n=e.charCodeAt(i+1)))&&(r=65536+(r-55296<<10)+(n-56320),i++),o+=r<128?1:r<2048?2:r<65536?3:4;for(t=h.uint8array?new Uint8Array(o):new Array(o),i=s=0;s<o;i++)55296==(64512&(r=e.charCodeAt(i)))&&i+1<a&&56320==(64512&(n=e.charCodeAt(i+1)))&&(r=65536+(r-55296<<10)+(n-56320),i++),r<128?t[s++]=r:(r<2048?t[s++]=192|r>>>6:(r<65536?t[s++]=224|r>>>12:(t[s++]=240|r>>>18,t[s++]=128|r>>>12&63),t[s++]=128|r>>>6&63),t[s++]=128|63&r);return t}(e)},s.utf8decode=function(e){return h.nodebuffer?o.transformTo("nodebuffer",e).toString("utf-8"):function(e){var t,r,n,i,s=e.length,a=new Array(2*s);for(t=r=0;t<s;)if((n=e[t++])<128)a[r++]=n;else if(4<(i=u[n]))a[r++]=65533,t+=i-1;else{for(n&=2===i?31:3===i?15:7;1<i&&t<s;)n=n<<6|63&e[t++],i--;1<i?a[r++]=65533:n<65536?a[r++]=n:(n-=65536,a[r++]=55296|n>>10&1023,a[r++]=56320|1023&n)}return a.length!==r&&(a.subarray?a=a.subarray(0,r):a.length=r),o.applyFromCharCode(a)}(e=o.transformTo(h.uint8array?"uint8array":"array",e))},o.inherits(a,n),a.prototype.processChunk=function(e){var t=o.transformTo(h.uint8array?"uint8array":"array",e.data);if(this.leftOver&&this.leftOver.length){if(h.uint8array){var r=t;(t=new Uint8Array(r.length+this.leftOver.length)).set(this.leftOver,0),t.set(r,this.leftOver.length)}else t=this.leftOver.concat(t);this.leftOver=null}var n=function(e,t){var r;for((t=t||e.length)>e.length&&(t=e.length),r=t-1;0<=r&&128==(192&e[r]);)r--;return r<0?t:0===r?t:r+u[e[r]]>t?r:t}(t),i=t;n!==t.length&&(h.uint8array?(i=t.subarray(0,n),this.leftOver=t.subarray(n,t.length)):(i=t.slice(0,n),this.leftOver=t.slice(n,t.length))),this.push({data:s.utf8decode(i),meta:e.meta})},a.prototype.flush=function(){this.leftOver&&this.leftOver.length&&(this.push({data:s.utf8decode(this.leftOver),meta:{}}),this.leftOver=null)},s.Utf8DecodeWorker=a,o.inherits(l,n),l.prototype.processChunk=function(e){this.push({data:s.utf8encode(e.data),meta:e.meta})},s.Utf8EncodeWorker=l},{"./nodejsUtils":14,"./stream/GenericWorker":28,"./support":30,"./utils":32}],32:[function(e,t,a){"use strict";var o=e("./support"),h=e("./base64"),r=e("./nodejsUtils"),u=e("./external");function n(e){return e}function l(e,t){for(var r=0;r<e.length;++r)t[r]=255&e.charCodeAt(r);return t}e("setimmediate"),a.newBlob=function(t,r){a.checkSupport("blob");try{return new Blob([t],{type:r})}catch(e){try{var n=new(self.BlobBuilder||self.WebKitBlobBuilder||self.MozBlobBuilder||self.MSBlobBuilder);return n.append(t),n.getBlob(r)}catch(e){throw new Error("Bug : can't construct the Blob.")}}};var i={stringifyByChunk:function(e,t,r){var n=[],i=0,s=e.length;if(s<=r)return String.fromCharCode.apply(null,e);for(;i<s;)"array"===t||"nodebuffer"===t?n.push(String.fromCharCode.apply(null,e.slice(i,Math.min(i+r,s)))):n.push(String.fromCharCode.apply(null,e.subarray(i,Math.min(i+r,s)))),i+=r;return n.join("")},stringifyByChar:function(e){for(var t="",r=0;r<e.length;r++)t+=String.fromCharCode(e[r]);return t},applyCanBeUsed:{uint8array:function(){try{return o.uint8array&&1===String.fromCharCode.apply(null,new Uint8Array(1)).length}catch(e){return!1}}(),nodebuffer:function(){try{return o.nodebuffer&&1===String.fromCharCode.apply(null,r.allocBuffer(1)).length}catch(e){return!1}}()}};function s(e){var t=65536,r=a.getTypeOf(e),n=!0;if("uint8array"===r?n=i.applyCanBeUsed.uint8array:"nodebuffer"===r&&(n=i.applyCanBeUsed.nodebuffer),n)for(;1<t;)try{return i.stringifyByChunk(e,r,t)}catch(e){t=Math.floor(t/2)}return i.stringifyByChar(e)}function f(e,t){for(var r=0;r<e.length;r++)t[r]=e[r];return t}a.applyFromCharCode=s;var c={};c.string={string:n,array:function(e){return l(e,new Array(e.length))},arraybuffer:function(e){return c.string.uint8array(e).buffer},uint8array:function(e){return l(e,new Uint8Array(e.length))},nodebuffer:function(e){return l(e,r.allocBuffer(e.length))}},c.array={string:s,array:n,arraybuffer:function(e){return new Uint8Array(e).buffer},uint8array:function(e){return new Uint8Array(e)},nodebuffer:function(e){return r.newBufferFrom(e)}},c.arraybuffer={string:function(e){return s(new Uint8Array(e))},array:function(e){return f(new Uint8Array(e),new Array(e.byteLength))},arraybuffer:n,uint8array:function(e){return new Uint8Array(e)},nodebuffer:function(e){return r.newBufferFrom(new Uint8Array(e))}},c.uint8array={string:s,array:function(e){return f(e,new Array(e.length))},arraybuffer:function(e){return e.buffer},uint8array:n,nodebuffer:function(e){return r.newBufferFrom(e)}},c.nodebuffer={string:s,array:function(e){return f(e,new Array(e.length))},arraybuffer:function(e){return c.nodebuffer.uint8array(e).buffer},uint8array:function(e){return f(e,new Uint8Array(e.length))},nodebuffer:n},a.transformTo=function(e,t){if(t=t||"",!e)return t;a.checkSupport(e);var r=a.getTypeOf(t);return c[r][e](t)},a.resolve=function(e){for(var t=e.split("/"),r=[],n=0;n<t.length;n++){var i=t[n];"."===i||""===i&&0!==n&&n!==t.length-1||(".."===i?r.pop():r.push(i))}return r.join("/")},a.getTypeOf=function(e){if("string"==typeof e)return"string";var t=Object.prototype.toString.call(e);return"[object Array]"===t?"array":o.nodebuffer&&r.isBuffer(e)?"nodebuffer":o.uint8array&&"[object Uint8Array]"===t?"uint8array":o.arraybuffer&&"[object ArrayBuffer]"===t?"arraybuffer":void 0},a.checkSupport=function(e){if(!o[e.toLowerCase()])throw new Error(e+" is not supported by this platform")},a.MAX_VALUE_16BITS=65535,a.MAX_VALUE_32BITS=-1,a.pretty=function(e){var t,r,n="";for(r=0;r<(e||"").length;r++)n+="\\x"+((t=e.charCodeAt(r))<16?"0":"")+t.toString(16).toUpperCase();return n},a.delay=function(e,t,r){setImmediate(function(){e.apply(r||null,t||[])})},a.inherits=function(e,t){function r(){}r.prototype=t.prototype,e.prototype=new r},a.extend=function(){var e,t,r={};for(e=0;e<arguments.length;e++)for(t in arguments[e])Object.prototype.hasOwnProperty.call(arguments[e],t)&&void 0===r[t]&&(r[t]=arguments[e][t]);return r},a.prepareContent=function(r,e,n,i,s){return u.Promise.resolve(e).then(function(n){return o.blob&&(n instanceof Blob||-1!==["[object File]","[object Blob]"].indexOf(Object.prototype.toString.call(n)))?void 0!==Blob.prototype.arrayBuffer?n.arrayBuffer():"undefined"!=typeof FileReader?new u.Promise(function(t,r){var e=new FileReader;e.onload=function(e){t(e.target.result)},e.onerror=function(e){r(e.target.error)},e.readAsArrayBuffer(n)}):u.Promise.reject(new Error(r+" is a Blob, but we have no way of reading it.")):n}).then(function(e){var t=a.getTypeOf(e);return t?("arraybuffer"===t?e=a.transformTo("uint8array",e):"string"===t&&(s?e=h.decode(e):n&&!0!==i&&(e=function(e){return l(e,o.uint8array?new Uint8Array(e.length):new Array(e.length))}(e))),e):u.Promise.reject(new Error("Can't read the data of '"+r+"'. Is it in a supported JavaScript type (String, Blob, ArrayBuffer, etc) ?"))})}},{"./base64":1,"./external":6,"./nodejsUtils":14,"./support":30,setimmediate:54}],33:[function(e,t,r){"use strict";var n=e("./reader/readerFor"),i=e("./utils"),s=e("./signature"),a=e("./zipEntry"),o=e("./support");function h(e){this.files=[],this.loadOptions=e}h.prototype={checkSignature:function(e){if(!this.reader.readAndCheckSignature(e)){this.reader.index-=4;var t=this.reader.readString(4);throw new Error("Corrupted zip or bug: unexpected signature ("+i.pretty(t)+", expected "+i.pretty(e)+")")}},isSignature:function(e,t){var r=this.reader.index;this.reader.setIndex(e);var n=this.reader.readString(4)===t;return this.reader.setIndex(r),n},readBlockEndOfCentral:function(){this.diskNumber=this.reader.readInt(2),this.diskWithCentralDirStart=this.reader.readInt(2),this.centralDirRecordsOnThisDisk=this.reader.readInt(2),this.centralDirRecords=this.reader.readInt(2),this.centralDirSize=this.reader.readInt(4),this.centralDirOffset=this.reader.readInt(4),this.zipCommentLength=this.reader.readInt(2);var e=this.reader.readData(this.zipCommentLength),t=o.uint8array?"uint8array":"array",r=i.transformTo(t,e);this.zipComment=this.loadOptions.decodeFileName(r)},readBlockZip64EndOfCentral:function(){this.zip64EndOfCentralSize=this.reader.readInt(8),this.reader.skip(4),this.diskNumber=this.reader.readInt(4),this.diskWithCentralDirStart=this.reader.readInt(4),this.centralDirRecordsOnThisDisk=this.reader.readInt(8),this.centralDirRecords=this.reader.readInt(8),this.centralDirSize=this.reader.readInt(8),this.centralDirOffset=this.reader.readInt(8),this.zip64ExtensibleData={};for(var e,t,r,n=this.zip64EndOfCentralSize-44;0<n;)e=this.reader.readInt(2),t=this.reader.readInt(4),r=this.reader.readData(t),this.zip64ExtensibleData[e]={id:e,length:t,value:r}},readBlockZip64EndOfCentralLocator:function(){if(this.diskWithZip64CentralDirStart=this.reader.readInt(4),this.relativeOffsetEndOfZip64CentralDir=this.reader.readInt(8),this.disksCount=this.reader.readInt(4),1<this.disksCount)throw new Error("Multi-volumes zip are not supported")},readLocalFiles:function(){var e,t;for(e=0;e<this.files.length;e++)t=this.files[e],this.reader.setIndex(t.localHeaderOffset),this.checkSignature(s.LOCAL_FILE_HEADER),t.readLocalPart(this.reader),t.handleUTF8(),t.processAttributes()},readCentralDir:function(){var e;for(this.reader.setIndex(this.centralDirOffset);this.reader.readAndCheckSignature(s.CENTRAL_FILE_HEADER);)(e=new a({zip64:this.zip64},this.loadOptions)).readCentralPart(this.reader),this.files.push(e);if(this.centralDirRecords!==this.files.length&&0!==this.centralDirRecords&&0===this.files.length)throw new Error("Corrupted zip or bug: expected "+this.centralDirRecords+" records in central dir, got "+this.files.length)},readEndOfCentral:function(){var e=this.reader.lastIndexOfSignature(s.CENTRAL_DIRECTORY_END);if(e<0)throw!this.isSignature(0,s.LOCAL_FILE_HEADER)?new Error("Can't find end of central directory : is this a zip file ? If it is, see https://stuk.github.io/jszip/documentation/howto/read_zip.html"):new Error("Corrupted zip: can't find end of central directory");this.reader.setIndex(e);var t=e;if(this.checkSignature(s.CENTRAL_DIRECTORY_END),this.readBlockEndOfCentral(),this.diskNumber===i.MAX_VALUE_16BITS||this.diskWithCentralDirStart===i.MAX_VALUE_16BITS||this.centralDirRecordsOnThisDisk===i.MAX_VALUE_16BITS||this.centralDirRecords===i.MAX_VALUE_16BITS||this.centralDirSize===i.MAX_VALUE_32BITS||this.centralDirOffset===i.MAX_VALUE_32BITS){if(this.zip64=!0,(e=this.reader.lastIndexOfSignature(s.ZIP64_CENTRAL_DIRECTORY_LOCATOR))<0)throw new Error("Corrupted zip: can't find the ZIP64 end of central directory locator");if(this.reader.setIndex(e),this.checkSignature(s.ZIP64_CENTRAL_DIRECTORY_LOCATOR),this.readBlockZip64EndOfCentralLocator(),!this.isSignature(this.relativeOffsetEndOfZip64CentralDir,s.ZIP64_CENTRAL_DIRECTORY_END)&&(this.relativeOffsetEndOfZip64CentralDir=this.reader.lastIndexOfSignature(s.ZIP64_CENTRAL_DIRECTORY_END),this.relativeOffsetEndOfZip64CentralDir<0))throw new Error("Corrupted zip: can't find the ZIP64 end of central directory");this.reader.setIndex(this.relativeOffsetEndOfZip64CentralDir),this.checkSignature(s.ZIP64_CENTRAL_DIRECTORY_END),this.readBlockZip64EndOfCentral()}var r=this.centralDirOffset+this.centralDirSize;this.zip64&&(r+=20,r+=12+this.zip64EndOfCentralSize);var n=t-r;if(0<n)this.isSignature(t,s.CENTRAL_FILE_HEADER)||(this.reader.zero=n);else if(n<0)throw new Error("Corrupted zip: missing "+Math.abs(n)+" bytes.")},prepareReader:function(e){this.reader=n(e)},load:function(e){this.prepareReader(e),this.readEndOfCentral(),this.readCentralDir(),this.readLocalFiles()}},t.exports=h},{"./reader/readerFor":22,"./signature":23,"./support":30,"./utils":32,"./zipEntry":34}],34:[function(e,t,r){"use strict";var n=e("./reader/readerFor"),s=e("./utils"),i=e("./compressedObject"),a=e("./crc32"),o=e("./utf8"),h=e("./compressions"),u=e("./support");function l(e,t){this.options=e,this.loadOptions=t}l.prototype={isEncrypted:function(){return 1==(1&this.bitFlag)},useUTF8:function(){return 2048==(2048&this.bitFlag)},readLocalPart:function(e){var t,r;if(e.skip(22),this.fileNameLength=e.readInt(2),r=e.readInt(2),this.fileName=e.readData(this.fileNameLength),e.skip(r),-1===this.compressedSize||-1===this.uncompressedSize)throw new Error("Bug or corrupted zip : didn't get enough information from the central directory (compressedSize === -1 || uncompressedSize === -1)");if(null===(t=function(e){for(var t in h)if(Object.prototype.hasOwnProperty.call(h,t)&&h[t].magic===e)return h[t];return null}(this.compressionMethod)))throw new Error("Corrupted zip : compression "+s.pretty(this.compressionMethod)+" unknown (inner file : "+s.transformTo("string",this.fileName)+")");this.decompressed=new i(this.compressedSize,this.uncompressedSize,this.crc32,t,e.readData(this.compressedSize))},readCentralPart:function(e){this.versionMadeBy=e.readInt(2),e.skip(2),this.bitFlag=e.readInt(2),this.compressionMethod=e.readString(2),this.date=e.readDate(),this.crc32=e.readInt(4),this.compressedSize=e.readInt(4),this.uncompressedSize=e.readInt(4);var t=e.readInt(2);if(this.extraFieldsLength=e.readInt(2),this.fileCommentLength=e.readInt(2),this.diskNumberStart=e.readInt(2),this.internalFileAttributes=e.readInt(2),this.externalFileAttributes=e.readInt(4),this.localHeaderOffset=e.readInt(4),this.isEncrypted())throw new Error("Encrypted zip are not supported");e.skip(t),this.readExtraFields(e),this.parseZIP64ExtraField(e),this.fileComment=e.readData(this.fileCommentLength)},processAttributes:function(){this.unixPermissions=null,this.dosPermissions=null;var e=this.versionMadeBy>>8;this.dir=!!(16&this.externalFileAttributes),0==e&&(this.dosPermissions=63&this.externalFileAttributes),3==e&&(this.unixPermissions=this.externalFileAttributes>>16&65535),this.dir||"/"!==this.fileNameStr.slice(-1)||(this.dir=!0)},parseZIP64ExtraField:function(){if(this.extraFields[1]){var e=n(this.extraFields[1].value);this.uncompressedSize===s.MAX_VALUE_32BITS&&(this.uncompressedSize=e.readInt(8)),this.compressedSize===s.MAX_VALUE_32BITS&&(this.compressedSize=e.readInt(8)),this.localHeaderOffset===s.MAX_VALUE_32BITS&&(this.localHeaderOffset=e.readInt(8)),this.diskNumberStart===s.MAX_VALUE_32BITS&&(this.diskNumberStart=e.readInt(4))}},readExtraFields:function(e){var t,r,n,i=e.index+this.extraFieldsLength;for(this.extraFields||(this.extraFields={});e.index+4<i;)t=e.readInt(2),r=e.readInt(2),n=e.readData(r),this.extraFields[t]={id:t,length:r,value:n};e.setIndex(i)},handleUTF8:function(){var e=u.uint8array?"uint8array":"array";if(this.useUTF8())this.fileNameStr=o.utf8decode(this.fileName),this.fileCommentStr=o.utf8decode(this.fileComment);else{var t=this.findExtraFieldUnicodePath();if(null!==t)this.fileNameStr=t;else{var r=s.transformTo(e,this.fileName);this.fileNameStr=this.loadOptions.decodeFileName(r)}var n=this.findExtraFieldUnicodeComment();if(null!==n)this.fileCommentStr=n;else{var i=s.transformTo(e,this.fileComment);this.fileCommentStr=this.loadOptions.decodeFileName(i)}}},findExtraFieldUnicodePath:function(){var e=this.extraFields[28789];if(e){var t=n(e.value);return 1!==t.readInt(1)?null:a(this.fileName)!==t.readInt(4)?null:o.utf8decode(t.readData(e.length-5))}return null},findExtraFieldUnicodeComment:function(){var e=this.extraFields[25461];if(e){var t=n(e.value);return 1!==t.readInt(1)?null:a(this.fileComment)!==t.readInt(4)?null:o.utf8decode(t.readData(e.length-5))}return null}},t.exports=l},{"./compressedObject":2,"./compressions":3,"./crc32":4,"./reader/readerFor":22,"./support":30,"./utf8":31,"./utils":32}],35:[function(e,t,r){"use strict";function n(e,t,r){this.name=e,this.dir=r.dir,this.date=r.date,this.comment=r.comment,this.unixPermissions=r.unixPermissions,this.dosPermissions=r.dosPermissions,this._data=t,this._dataBinary=r.binary,this.options={compression:r.compression,compressionOptions:r.compressionOptions}}var s=e("./stream/StreamHelper"),i=e("./stream/DataWorker"),a=e("./utf8"),o=e("./compressedObject"),h=e("./stream/GenericWorker");n.prototype={internalStream:function(e){var t=null,r="string";try{if(!e)throw new Error("No output type specified.");var n="string"===(r=e.toLowerCase())||"text"===r;"binarystring"!==r&&"text"!==r||(r="string"),t=this._decompressWorker();var i=!this._dataBinary;i&&!n&&(t=t.pipe(new a.Utf8EncodeWorker)),!i&&n&&(t=t.pipe(new a.Utf8DecodeWorker))}catch(e){(t=new h("error")).error(e)}return new s(t,r,"")},async:function(e,t){return this.internalStream(e).accumulate(t)},nodeStream:function(e,t){return this.internalStream(e||"nodebuffer").toNodejsStream(t)},_compressWorker:function(e,t){if(this._data instanceof o&&this._data.compression.magic===e.magic)return this._data.getCompressedWorker();var r=this._decompressWorker();return this._dataBinary||(r=r.pipe(new a.Utf8EncodeWorker)),o.createWorkerFrom(r,e,t)},_decompressWorker:function(){return this._data instanceof o?this._data.getContentWorker():this._data instanceof h?this._data:new i(this._data)}};for(var u=["asText","asBinary","asNodeBuffer","asUint8Array","asArrayBuffer"],l=function(){throw new Error("This method has been removed in JSZip 3.0, please check the upgrade guide.")},f=0;f<u.length;f++)n.prototype[u[f]]=l;t.exports=n},{"./compressedObject":2,"./stream/DataWorker":27,"./stream/GenericWorker":28,"./stream/StreamHelper":29,"./utf8":31}],36:[function(e,l,t){(function(t){"use strict";var r,n,e=t.MutationObserver||t.WebKitMutationObserver;if(e){var i=0,s=new e(u),a=t.document.createTextNode("");s.observe(a,{characterData:!0}),r=function(){a.data=i=++i%2}}else if(t.setImmediate||void 0===t.MessageChannel)r="document"in t&&"onreadystatechange"in t.document.createElement("script")?function(){var e=t.document.createElement("script");e.onreadystatechange=function(){u(),e.onreadystatechange=null,e.parentNode.removeChild(e),e=null},t.document.documentElement.appendChild(e)}:function(){setTimeout(u,0)};else{var o=new t.MessageChannel;o.port1.onmessage=u,r=function(){o.port2.postMessage(0)}}var h=[];function u(){var e,t;n=!0;for(var r=h.length;r;){for(t=h,h=[],e=-1;++e<r;)t[e]();r=h.length}n=!1}l.exports=function(e){1!==h.push(e)||n||r()}}).call(this,"undefined"!=typeof global?global:"undefined"!=typeof self?self:"undefined"!=typeof window?window:{})},{}],37:[function(e,t,r){"use strict";var i=e("immediate");function u(){}var l={},s=["REJECTED"],a=["FULFILLED"],n=["PENDING"];function o(e){if("function"!=typeof e)throw new TypeError("resolver must be a function");this.state=n,this.queue=[],this.outcome=void 0,e!==u&&d(this,e)}function h(e,t,r){this.promise=e,"function"==typeof t&&(this.onFulfilled=t,this.callFulfilled=this.otherCallFulfilled),"function"==typeof r&&(this.onRejected=r,this.callRejected=this.otherCallRejected)}function f(t,r,n){i(function(){var e;try{e=r(n)}catch(e){return l.reject(t,e)}e===t?l.reject(t,new TypeError("Cannot resolve promise with itself")):l.resolve(t,e)})}function c(e){var t=e&&e.then;if(e&&("object"==typeof e||"function"==typeof e)&&"function"==typeof t)return function(){t.apply(e,arguments)}}function d(t,e){var r=!1;function n(e){r||(r=!0,l.reject(t,e))}function i(e){r||(r=!0,l.resolve(t,e))}var s=p(function(){e(i,n)});"error"===s.status&&n(s.value)}function p(e,t){var r={};try{r.value=e(t),r.status="success"}catch(e){r.status="error",r.value=e}return r}(t.exports=o).prototype.finally=function(t){if("function"!=typeof t)return this;var r=this.constructor;return this.then(function(e){return r.resolve(t()).then(function(){return e})},function(e){return r.resolve(t()).then(function(){throw e})})},o.prototype.catch=function(e){return this.then(null,e)},o.prototype.then=function(e,t){if("function"!=typeof e&&this.state===a||"function"!=typeof t&&this.state===s)return this;var r=new this.constructor(u);this.state!==n?f(r,this.state===a?e:t,this.outcome):this.queue.push(new h(r,e,t));return r},h.prototype.callFulfilled=function(e){l.resolve(this.promise,e)},h.prototype.otherCallFulfilled=function(e){f(this.promise,this.onFulfilled,e)},h.prototype.callRejected=function(e){l.reject(this.promise,e)},h.prototype.otherCallRejected=function(e){f(this.promise,this.onRejected,e)},l.resolve=function(e,t){var r=p(c,t);if("error"===r.status)return l.reject(e,r.value);var n=r.value;if(n)d(e,n);else{e.state=a,e.outcome=t;for(var i=-1,s=e.queue.length;++i<s;)e.queue[i].callFulfilled(t)}return e},l.reject=function(e,t){e.state=s,e.outcome=t;for(var r=-1,n=e.queue.length;++r<n;)e.queue[r].callRejected(t);return e},o.resolve=function(e){if(e instanceof this)return e;return l.resolve(new this(u),e)},o.reject=function(e){var t=new this(u);return l.reject(t,e)},o.all=function(e){var r=this;if("[object Array]"!==Object.prototype.toString.call(e))return this.reject(new TypeError("must be an array"));var n=e.length,i=!1;if(!n)return this.resolve([]);var s=new Array(n),a=0,t=-1,o=new this(u);for(;++t<n;)h(e[t],t);return o;function h(e,t){r.resolve(e).then(function(e){s[t]=e,++a!==n||i||(i=!0,l.resolve(o,s))},function(e){i||(i=!0,l.reject(o,e))})}},o.race=function(e){var t=this;if("[object Array]"!==Object.prototype.toString.call(e))return this.reject(new TypeError("must be an array"));var r=e.length,n=!1;if(!r)return this.resolve([]);var i=-1,s=new this(u);for(;++i<r;)a=e[i],t.resolve(a).then(function(e){n||(n=!0,l.resolve(s,e))},function(e){n||(n=!0,l.reject(s,e))});var a;return s}},{immediate:36}],38:[function(e,t,r){"use strict";var n={};(0,e("./lib/utils/common").assign)(n,e("./lib/deflate"),e("./lib/inflate"),e("./lib/zlib/constants")),t.exports=n},{"./lib/deflate":39,"./lib/inflate":40,"./lib/utils/common":41,"./lib/zlib/constants":44}],39:[function(e,t,r){"use strict";var a=e("./zlib/deflate"),o=e("./utils/common"),h=e("./utils/strings"),i=e("./zlib/messages"),s=e("./zlib/zstream"),u=Object.prototype.toString,l=0,f=-1,c=0,d=8;function p(e){if(!(this instanceof p))return new p(e);this.options=o.assign({level:f,method:d,chunkSize:16384,windowBits:15,memLevel:8,strategy:c,to:""},e||{});var t=this.options;t.raw&&0<t.windowBits?t.windowBits=-t.windowBits:t.gzip&&0<t.windowBits&&t.windowBits<16&&(t.windowBits+=16),this.err=0,this.msg="",this.ended=!1,this.chunks=[],this.strm=new s,this.strm.avail_out=0;var r=a.deflateInit2(this.strm,t.level,t.method,t.windowBits,t.memLevel,t.strategy);if(r!==l)throw new Error(i[r]);if(t.header&&a.deflateSetHeader(this.strm,t.header),t.dictionary){var n;if(n="string"==typeof t.dictionary?h.string2buf(t.dictionary):"[object ArrayBuffer]"===u.call(t.dictionary)?new Uint8Array(t.dictionary):t.dictionary,(r=a.deflateSetDictionary(this.strm,n))!==l)throw new Error(i[r]);this._dict_set=!0}}function n(e,t){var r=new p(t);if(r.push(e,!0),r.err)throw r.msg||i[r.err];return r.result}p.prototype.push=function(e,t){var r,n,i=this.strm,s=this.options.chunkSize;if(this.ended)return!1;n=t===~~t?t:!0===t?4:0,"string"==typeof e?i.input=h.string2buf(e):"[object ArrayBuffer]"===u.call(e)?i.input=new Uint8Array(e):i.input=e,i.next_in=0,i.avail_in=i.input.length;do{if(0===i.avail_out&&(i.output=new o.Buf8(s),i.next_out=0,i.avail_out=s),1!==(r=a.deflate(i,n))&&r!==l)return this.onEnd(r),!(this.ended=!0);0!==i.avail_out&&(0!==i.avail_in||4!==n&&2!==n)||("string"===this.options.to?this.onData(h.buf2binstring(o.shrinkBuf(i.output,i.next_out))):this.onData(o.shrinkBuf(i.output,i.next_out)))}while((0<i.avail_in||0===i.avail_out)&&1!==r);return 4===n?(r=a.deflateEnd(this.strm),this.onEnd(r),this.ended=!0,r===l):2!==n||(this.onEnd(l),!(i.avail_out=0))},p.prototype.onData=function(e){this.chunks.push(e)},p.prototype.onEnd=function(e){e===l&&("string"===this.options.to?this.result=this.chunks.join(""):this.result=o.flattenChunks(this.chunks)),this.chunks=[],this.err=e,this.msg=this.strm.msg},r.Deflate=p,r.deflate=n,r.deflateRaw=function(e,t){return(t=t||{}).raw=!0,n(e,t)},r.gzip=function(e,t){return(t=t||{}).gzip=!0,n(e,t)}},{"./utils/common":41,"./utils/strings":42,"./zlib/deflate":46,"./zlib/messages":51,"./zlib/zstream":53}],40:[function(e,t,r){"use strict";var c=e("./zlib/inflate"),d=e("./utils/common"),p=e("./utils/strings"),m=e("./zlib/constants"),n=e("./zlib/messages"),i=e("./zlib/zstream"),s=e("./zlib/gzheader"),_=Object.prototype.toString;function a(e){if(!(this instanceof a))return new a(e);this.options=d.assign({chunkSize:16384,windowBits:0,to:""},e||{});var t=this.options;t.raw&&0<=t.windowBits&&t.windowBits<16&&(t.windowBits=-t.windowBits,0===t.windowBits&&(t.windowBits=-15)),!(0<=t.windowBits&&t.windowBits<16)||e&&e.windowBits||(t.windowBits+=32),15<t.windowBits&&t.windowBits<48&&0==(15&t.windowBits)&&(t.windowBits|=15),this.err=0,this.msg="",this.ended=!1,this.chunks=[],this.strm=new i,this.strm.avail_out=0;var r=c.inflateInit2(this.strm,t.windowBits);if(r!==m.Z_OK)throw new Error(n[r]);this.header=new s,c.inflateGetHeader(this.strm,this.header)}function o(e,t){var r=new a(t);if(r.push(e,!0),r.err)throw r.msg||n[r.err];return r.result}a.prototype.push=function(e,t){var r,n,i,s,a,o,h=this.strm,u=this.options.chunkSize,l=this.options.dictionary,f=!1;if(this.ended)return!1;n=t===~~t?t:!0===t?m.Z_FINISH:m.Z_NO_FLUSH,"string"==typeof e?h.input=p.binstring2buf(e):"[object ArrayBuffer]"===_.call(e)?h.input=new Uint8Array(e):h.input=e,h.next_in=0,h.avail_in=h.input.length;do{if(0===h.avail_out&&(h.output=new d.Buf8(u),h.next_out=0,h.avail_out=u),(r=c.inflate(h,m.Z_NO_FLUSH))===m.Z_NEED_DICT&&l&&(o="string"==typeof l?p.string2buf(l):"[object ArrayBuffer]"===_.call(l)?new Uint8Array(l):l,r=c.inflateSetDictionary(this.strm,o)),r===m.Z_BUF_ERROR&&!0===f&&(r=m.Z_OK,f=!1),r!==m.Z_STREAM_END&&r!==m.Z_OK)return this.onEnd(r),!(this.ended=!0);h.next_out&&(0!==h.avail_out&&r!==m.Z_STREAM_END&&(0!==h.avail_in||n!==m.Z_FINISH&&n!==m.Z_SYNC_FLUSH)||("string"===this.options.to?(i=p.utf8border(h.output,h.next_out),s=h.next_out-i,a=p.buf2string(h.output,i),h.next_out=s,h.avail_out=u-s,s&&d.arraySet(h.output,h.output,i,s,0),this.onData(a)):this.onData(d.shrinkBuf(h.output,h.next_out)))),0===h.avail_in&&0===h.avail_out&&(f=!0)}while((0<h.avail_in||0===h.avail_out)&&r!==m.Z_STREAM_END);return r===m.Z_STREAM_END&&(n=m.Z_FINISH),n===m.Z_FINISH?(r=c.inflateEnd(this.strm),this.onEnd(r),this.ended=!0,r===m.Z_OK):n!==m.Z_SYNC_FLUSH||(this.onEnd(m.Z_OK),!(h.avail_out=0))},a.prototype.onData=function(e){this.chunks.push(e)},a.prototype.onEnd=function(e){e===m.Z_OK&&("string"===this.options.to?this.result=this.chunks.join(""):this.result=d.flattenChunks(this.chunks)),this.chunks=[],this.err=e,this.msg=this.strm.msg},r.Inflate=a,r.inflate=o,r.inflateRaw=function(e,t){return(t=t||{}).raw=!0,o(e,t)},r.ungzip=o},{"./utils/common":41,"./utils/strings":42,"./zlib/constants":44,"./zlib/gzheader":47,"./zlib/inflate":49,"./zlib/messages":51,"./zlib/zstream":53}],41:[function(e,t,r){"use strict";var n="undefined"!=typeof Uint8Array&&"undefined"!=typeof Uint16Array&&"undefined"!=typeof Int32Array;r.assign=function(e){for(var t=Array.prototype.slice.call(arguments,1);t.length;){var r=t.shift();if(r){if("object"!=typeof r)throw new TypeError(r+"must be non-object");for(var n in r)r.hasOwnProperty(n)&&(e[n]=r[n])}}return e},r.shrinkBuf=function(e,t){return e.length===t?e:e.subarray?e.subarray(0,t):(e.length=t,e)};var i={arraySet:function(e,t,r,n,i){if(t.subarray&&e.subarray)e.set(t.subarray(r,r+n),i);else for(var s=0;s<n;s++)e[i+s]=t[r+s]},flattenChunks:function(e){var t,r,n,i,s,a;for(t=n=0,r=e.length;t<r;t++)n+=e[t].length;for(a=new Uint8Array(n),t=i=0,r=e.length;t<r;t++)s=e[t],a.set(s,i),i+=s.length;return a}},s={arraySet:function(e,t,r,n,i){for(var s=0;s<n;s++)e[i+s]=t[r+s]},flattenChunks:function(e){return[].concat.apply([],e)}};r.setTyped=function(e){e?(r.Buf8=Uint8Array,r.Buf16=Uint16Array,r.Buf32=Int32Array,r.assign(r,i)):(r.Buf8=Array,r.Buf16=Array,r.Buf32=Array,r.assign(r,s))},r.setTyped(n)},{}],42:[function(e,t,r){"use strict";var h=e("./common"),i=!0,s=!0;try{String.fromCharCode.apply(null,[0])}catch(e){i=!1}try{String.fromCharCode.apply(null,new Uint8Array(1))}catch(e){s=!1}for(var u=new h.Buf8(256),n=0;n<256;n++)u[n]=252<=n?6:248<=n?5:240<=n?4:224<=n?3:192<=n?2:1;function l(e,t){if(t<65537&&(e.subarray&&s||!e.subarray&&i))return String.fromCharCode.apply(null,h.shrinkBuf(e,t));for(var r="",n=0;n<t;n++)r+=String.fromCharCode(e[n]);return r}u[254]=u[254]=1,r.string2buf=function(e){var t,r,n,i,s,a=e.length,o=0;for(i=0;i<a;i++)55296==(64512&(r=e.charCodeAt(i)))&&i+1<a&&56320==(64512&(n=e.charCodeAt(i+1)))&&(r=65536+(r-55296<<10)+(n-56320),i++),o+=r<128?1:r<2048?2:r<65536?3:4;for(t=new h.Buf8(o),i=s=0;s<o;i++)55296==(64512&(r=e.charCodeAt(i)))&&i+1<a&&56320==(64512&(n=e.charCodeAt(i+1)))&&(r=65536+(r-55296<<10)+(n-56320),i++),r<128?t[s++]=r:(r<2048?t[s++]=192|r>>>6:(r<65536?t[s++]=224|r>>>12:(t[s++]=240|r>>>18,t[s++]=128|r>>>12&63),t[s++]=128|r>>>6&63),t[s++]=128|63&r);return t},r.buf2binstring=function(e){return l(e,e.length)},r.binstring2buf=function(e){for(var t=new h.Buf8(e.length),r=0,n=t.length;r<n;r++)t[r]=e.charCodeAt(r);return t},r.buf2string=function(e,t){var r,n,i,s,a=t||e.length,o=new Array(2*a);for(r=n=0;r<a;)if((i=e[r++])<128)o[n++]=i;else if(4<(s=u[i]))o[n++]=65533,r+=s-1;else{for(i&=2===s?31:3===s?15:7;1<s&&r<a;)i=i<<6|63&e[r++],s--;1<s?o[n++]=65533:i<65536?o[n++]=i:(i-=65536,o[n++]=55296|i>>10&1023,o[n++]=56320|1023&i)}return l(o,n)},r.utf8border=function(e,t){var r;for((t=t||e.length)>e.length&&(t=e.length),r=t-1;0<=r&&128==(192&e[r]);)r--;return r<0?t:0===r?t:r+u[e[r]]>t?r:t}},{"./common":41}],43:[function(e,t,r){"use strict";t.exports=function(e,t,r,n){for(var i=65535&e|0,s=e>>>16&65535|0,a=0;0!==r;){for(r-=a=2e3<r?2e3:r;s=s+(i=i+t[n++]|0)|0,--a;);i%=65521,s%=65521}return i|s<<16|0}},{}],44:[function(e,t,r){"use strict";t.exports={Z_NO_FLUSH:0,Z_PARTIAL_FLUSH:1,Z_SYNC_FLUSH:2,Z_FULL_FLUSH:3,Z_FINISH:4,Z_BLOCK:5,Z_TREES:6,Z_OK:0,Z_STREAM_END:1,Z_NEED_DICT:2,Z_ERRNO:-1,Z_STREAM_ERROR:-2,Z_DATA_ERROR:-3,Z_BUF_ERROR:-5,Z_NO_COMPRESSION:0,Z_BEST_SPEED:1,Z_BEST_COMPRESSION:9,Z_DEFAULT_COMPRESSION:-1,Z_FILTERED:1,Z_HUFFMAN_ONLY:2,Z_RLE:3,Z_FIXED:4,Z_DEFAULT_STRATEGY:0,Z_BINARY:0,Z_TEXT:1,Z_UNKNOWN:2,Z_DEFLATED:8}},{}],45:[function(e,t,r){"use strict";var o=function(){for(var e,t=[],r=0;r<256;r++){e=r;for(var n=0;n<8;n++)e=1&e?3988292384^e>>>1:e>>>1;t[r]=e}return t}();t.exports=function(e,t,r,n){var i=o,s=n+r;e^=-1;for(var a=n;a<s;a++)e=e>>>8^i[255&(e^t[a])];return-1^e}},{}],46:[function(e,t,r){"use strict";var h,c=e("../utils/common"),u=e("./trees"),d=e("./adler32"),p=e("./crc32"),n=e("./messages"),l=0,f=4,m=0,_=-2,g=-1,b=4,i=2,v=8,y=9,s=286,a=30,o=19,w=2*s+1,k=15,x=3,S=258,z=S+x+1,C=42,E=113,A=1,I=2,O=3,B=4;function R(e,t){return e.msg=n[t],t}function T(e){return(e<<1)-(4<e?9:0)}function D(e){for(var t=e.length;0<=--t;)e[t]=0}function F(e){var t=e.state,r=t.pending;r>e.avail_out&&(r=e.avail_out),0!==r&&(c.arraySet(e.output,t.pending_buf,t.pending_out,r,e.next_out),e.next_out+=r,t.pending_out+=r,e.total_out+=r,e.avail_out-=r,t.pending-=r,0===t.pending&&(t.pending_out=0))}function N(e,t){u._tr_flush_block(e,0<=e.block_start?e.block_start:-1,e.strstart-e.block_start,t),e.block_start=e.strstart,F(e.strm)}function U(e,t){e.pending_buf[e.pending++]=t}function P(e,t){e.pending_buf[e.pending++]=t>>>8&255,e.pending_buf[e.pending++]=255&t}function L(e,t){var r,n,i=e.max_chain_length,s=e.strstart,a=e.prev_length,o=e.nice_match,h=e.strstart>e.w_size-z?e.strstart-(e.w_size-z):0,u=e.window,l=e.w_mask,f=e.prev,c=e.strstart+S,d=u[s+a-1],p=u[s+a];e.prev_length>=e.good_match&&(i>>=2),o>e.lookahead&&(o=e.lookahead);do{if(u[(r=t)+a]===p&&u[r+a-1]===d&&u[r]===u[s]&&u[++r]===u[s+1]){s+=2,r++;do{}while(u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&s<c);if(n=S-(c-s),s=c-S,a<n){if(e.match_start=t,o<=(a=n))break;d=u[s+a-1],p=u[s+a]}}}while((t=f[t&l])>h&&0!=--i);return a<=e.lookahead?a:e.lookahead}function j(e){var t,r,n,i,s,a,o,h,u,l,f=e.w_size;do{if(i=e.window_size-e.lookahead-e.strstart,e.strstart>=f+(f-z)){for(c.arraySet(e.window,e.window,f,f,0),e.match_start-=f,e.strstart-=f,e.block_start-=f,t=r=e.hash_size;n=e.head[--t],e.head[t]=f<=n?n-f:0,--r;);for(t=r=f;n=e.prev[--t],e.prev[t]=f<=n?n-f:0,--r;);i+=f}if(0===e.strm.avail_in)break;if(a=e.strm,o=e.window,h=e.strstart+e.lookahead,u=i,l=void 0,l=a.avail_in,u<l&&(l=u),r=0===l?0:(a.avail_in-=l,c.arraySet(o,a.input,a.next_in,l,h),1===a.state.wrap?a.adler=d(a.adler,o,l,h):2===a.state.wrap&&(a.adler=p(a.adler,o,l,h)),a.next_in+=l,a.total_in+=l,l),e.lookahead+=r,e.lookahead+e.insert>=x)for(s=e.strstart-e.insert,e.ins_h=e.window[s],e.ins_h=(e.ins_h<<e.hash_shift^e.window[s+1])&e.hash_mask;e.insert&&(e.ins_h=(e.ins_h<<e.hash_shift^e.window[s+x-1])&e.hash_mask,e.prev[s&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=s,s++,e.insert--,!(e.lookahead+e.insert<x)););}while(e.lookahead<z&&0!==e.strm.avail_in)}function Z(e,t){for(var r,n;;){if(e.lookahead<z){if(j(e),e.lookahead<z&&t===l)return A;if(0===e.lookahead)break}if(r=0,e.lookahead>=x&&(e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+x-1])&e.hash_mask,r=e.prev[e.strstart&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=e.strstart),0!==r&&e.strstart-r<=e.w_size-z&&(e.match_length=L(e,r)),e.match_length>=x)if(n=u._tr_tally(e,e.strstart-e.match_start,e.match_length-x),e.lookahead-=e.match_length,e.match_length<=e.max_lazy_match&&e.lookahead>=x){for(e.match_length--;e.strstart++,e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+x-1])&e.hash_mask,r=e.prev[e.strstart&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=e.strstart,0!=--e.match_length;);e.strstart++}else e.strstart+=e.match_length,e.match_length=0,e.ins_h=e.window[e.strstart],e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+1])&e.hash_mask;else n=u._tr_tally(e,0,e.window[e.strstart]),e.lookahead--,e.strstart++;if(n&&(N(e,!1),0===e.strm.avail_out))return A}return e.insert=e.strstart<x-1?e.strstart:x-1,t===f?(N(e,!0),0===e.strm.avail_out?O:B):e.last_lit&&(N(e,!1),0===e.strm.avail_out)?A:I}function W(e,t){for(var r,n,i;;){if(e.lookahead<z){if(j(e),e.lookahead<z&&t===l)return A;if(0===e.lookahead)break}if(r=0,e.lookahead>=x&&(e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+x-1])&e.hash_mask,r=e.prev[e.strstart&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=e.strstart),e.prev_length=e.match_length,e.prev_match=e.match_start,e.match_length=x-1,0!==r&&e.prev_length<e.max_lazy_match&&e.strstart-r<=e.w_size-z&&(e.match_length=L(e,r),e.match_length<=5&&(1===e.strategy||e.match_length===x&&4096<e.strstart-e.match_start)&&(e.match_length=x-1)),e.prev_length>=x&&e.match_length<=e.prev_length){for(i=e.strstart+e.lookahead-x,n=u._tr_tally(e,e.strstart-1-e.prev_match,e.prev_length-x),e.lookahead-=e.prev_length-1,e.prev_length-=2;++e.strstart<=i&&(e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+x-1])&e.hash_mask,r=e.prev[e.strstart&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=e.strstart),0!=--e.prev_length;);if(e.match_available=0,e.match_length=x-1,e.strstart++,n&&(N(e,!1),0===e.strm.avail_out))return A}else if(e.match_available){if((n=u._tr_tally(e,0,e.window[e.strstart-1]))&&N(e,!1),e.strstart++,e.lookahead--,0===e.strm.avail_out)return A}else e.match_available=1,e.strstart++,e.lookahead--}return e.match_available&&(n=u._tr_tally(e,0,e.window[e.strstart-1]),e.match_available=0),e.insert=e.strstart<x-1?e.strstart:x-1,t===f?(N(e,!0),0===e.strm.avail_out?O:B):e.last_lit&&(N(e,!1),0===e.strm.avail_out)?A:I}function M(e,t,r,n,i){this.good_length=e,this.max_lazy=t,this.nice_length=r,this.max_chain=n,this.func=i}function H(){this.strm=null,this.status=0,this.pending_buf=null,this.pending_buf_size=0,this.pending_out=0,this.pending=0,this.wrap=0,this.gzhead=null,this.gzindex=0,this.method=v,this.last_flush=-1,this.w_size=0,this.w_bits=0,this.w_mask=0,this.window=null,this.window_size=0,this.prev=null,this.head=null,this.ins_h=0,this.hash_size=0,this.hash_bits=0,this.hash_mask=0,this.hash_shift=0,this.block_start=0,this.match_length=0,this.prev_match=0,this.match_available=0,this.strstart=0,this.match_start=0,this.lookahead=0,this.prev_length=0,this.max_chain_length=0,this.max_lazy_match=0,this.level=0,this.strategy=0,this.good_match=0,this.nice_match=0,this.dyn_ltree=new c.Buf16(2*w),this.dyn_dtree=new c.Buf16(2*(2*a+1)),this.bl_tree=new c.Buf16(2*(2*o+1)),D(this.dyn_ltree),D(this.dyn_dtree),D(this.bl_tree),this.l_desc=null,this.d_desc=null,this.bl_desc=null,this.bl_count=new c.Buf16(k+1),this.heap=new c.Buf16(2*s+1),D(this.heap),this.heap_len=0,this.heap_max=0,this.depth=new c.Buf16(2*s+1),D(this.depth),this.l_buf=0,this.lit_bufsize=0,this.last_lit=0,this.d_buf=0,this.opt_len=0,this.static_len=0,this.matches=0,this.insert=0,this.bi_buf=0,this.bi_valid=0}function G(e){var t;return e&&e.state?(e.total_in=e.total_out=0,e.data_type=i,(t=e.state).pending=0,t.pending_out=0,t.wrap<0&&(t.wrap=-t.wrap),t.status=t.wrap?C:E,e.adler=2===t.wrap?0:1,t.last_flush=l,u._tr_init(t),m):R(e,_)}function K(e){var t=G(e);return t===m&&function(e){e.window_size=2*e.w_size,D(e.head),e.max_lazy_match=h[e.level].max_lazy,e.good_match=h[e.level].good_length,e.nice_match=h[e.level].nice_length,e.max_chain_length=h[e.level].max_chain,e.strstart=0,e.block_start=0,e.lookahead=0,e.insert=0,e.match_length=e.prev_length=x-1,e.match_available=0,e.ins_h=0}(e.state),t}function Y(e,t,r,n,i,s){if(!e)return _;var a=1;if(t===g&&(t=6),n<0?(a=0,n=-n):15<n&&(a=2,n-=16),i<1||y<i||r!==v||n<8||15<n||t<0||9<t||s<0||b<s)return R(e,_);8===n&&(n=9);var o=new H;return(e.state=o).strm=e,o.wrap=a,o.gzhead=null,o.w_bits=n,o.w_size=1<<o.w_bits,o.w_mask=o.w_size-1,o.hash_bits=i+7,o.hash_size=1<<o.hash_bits,o.hash_mask=o.hash_size-1,o.hash_shift=~~((o.hash_bits+x-1)/x),o.window=new c.Buf8(2*o.w_size),o.head=new c.Buf16(o.hash_size),o.prev=new c.Buf16(o.w_size),o.lit_bufsize=1<<i+6,o.pending_buf_size=4*o.lit_bufsize,o.pending_buf=new c.Buf8(o.pending_buf_size),o.d_buf=1*o.lit_bufsize,o.l_buf=3*o.lit_bufsize,o.level=t,o.strategy=s,o.method=r,K(e)}h=[new M(0,0,0,0,function(e,t){var r=65535;for(r>e.pending_buf_size-5&&(r=e.pending_buf_size-5);;){if(e.lookahead<=1){if(j(e),0===e.lookahead&&t===l)return A;if(0===e.lookahead)break}e.strstart+=e.lookahead,e.lookahead=0;var n=e.block_start+r;if((0===e.strstart||e.strstart>=n)&&(e.lookahead=e.strstart-n,e.strstart=n,N(e,!1),0===e.strm.avail_out))return A;if(e.strstart-e.block_start>=e.w_size-z&&(N(e,!1),0===e.strm.avail_out))return A}return e.insert=0,t===f?(N(e,!0),0===e.strm.avail_out?O:B):(e.strstart>e.block_start&&(N(e,!1),e.strm.avail_out),A)}),new M(4,4,8,4,Z),new M(4,5,16,8,Z),new M(4,6,32,32,Z),new M(4,4,16,16,W),new M(8,16,32,32,W),new M(8,16,128,128,W),new M(8,32,128,256,W),new M(32,128,258,1024,W),new M(32,258,258,4096,W)],r.deflateInit=function(e,t){return Y(e,t,v,15,8,0)},r.deflateInit2=Y,r.deflateReset=K,r.deflateResetKeep=G,r.deflateSetHeader=function(e,t){return e&&e.state?2!==e.state.wrap?_:(e.state.gzhead=t,m):_},r.deflate=function(e,t){var r,n,i,s;if(!e||!e.state||5<t||t<0)return e?R(e,_):_;if(n=e.state,!e.output||!e.input&&0!==e.avail_in||666===n.status&&t!==f)return R(e,0===e.avail_out?-5:_);if(n.strm=e,r=n.last_flush,n.last_flush=t,n.status===C)if(2===n.wrap)e.adler=0,U(n,31),U(n,139),U(n,8),n.gzhead?(U(n,(n.gzhead.text?1:0)+(n.gzhead.hcrc?2:0)+(n.gzhead.extra?4:0)+(n.gzhead.name?8:0)+(n.gzhead.comment?16:0)),U(n,255&n.gzhead.time),U(n,n.gzhead.time>>8&255),U(n,n.gzhead.time>>16&255),U(n,n.gzhead.time>>24&255),U(n,9===n.level?2:2<=n.strategy||n.level<2?4:0),U(n,255&n.gzhead.os),n.gzhead.extra&&n.gzhead.extra.length&&(U(n,255&n.gzhead.extra.length),U(n,n.gzhead.extra.length>>8&255)),n.gzhead.hcrc&&(e.adler=p(e.adler,n.pending_buf,n.pending,0)),n.gzindex=0,n.status=69):(U(n,0),U(n,0),U(n,0),U(n,0),U(n,0),U(n,9===n.level?2:2<=n.strategy||n.level<2?4:0),U(n,3),n.status=E);else{var a=v+(n.w_bits-8<<4)<<8;a|=(2<=n.strategy||n.level<2?0:n.level<6?1:6===n.level?2:3)<<6,0!==n.strstart&&(a|=32),a+=31-a%31,n.status=E,P(n,a),0!==n.strstart&&(P(n,e.adler>>>16),P(n,65535&e.adler)),e.adler=1}if(69===n.status)if(n.gzhead.extra){for(i=n.pending;n.gzindex<(65535&n.gzhead.extra.length)&&(n.pending!==n.pending_buf_size||(n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),F(e),i=n.pending,n.pending!==n.pending_buf_size));)U(n,255&n.gzhead.extra[n.gzindex]),n.gzindex++;n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),n.gzindex===n.gzhead.extra.length&&(n.gzindex=0,n.status=73)}else n.status=73;if(73===n.status)if(n.gzhead.name){i=n.pending;do{if(n.pending===n.pending_buf_size&&(n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),F(e),i=n.pending,n.pending===n.pending_buf_size)){s=1;break}s=n.gzindex<n.gzhead.name.length?255&n.gzhead.name.charCodeAt(n.gzindex++):0,U(n,s)}while(0!==s);n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),0===s&&(n.gzindex=0,n.status=91)}else n.status=91;if(91===n.status)if(n.gzhead.comment){i=n.pending;do{if(n.pending===n.pending_buf_size&&(n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),F(e),i=n.pending,n.pending===n.pending_buf_size)){s=1;break}s=n.gzindex<n.gzhead.comment.length?255&n.gzhead.comment.charCodeAt(n.gzindex++):0,U(n,s)}while(0!==s);n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),0===s&&(n.status=103)}else n.status=103;if(103===n.status&&(n.gzhead.hcrc?(n.pending+2>n.pending_buf_size&&F(e),n.pending+2<=n.pending_buf_size&&(U(n,255&e.adler),U(n,e.adler>>8&255),e.adler=0,n.status=E)):n.status=E),0!==n.pending){if(F(e),0===e.avail_out)return n.last_flush=-1,m}else if(0===e.avail_in&&T(t)<=T(r)&&t!==f)return R(e,-5);if(666===n.status&&0!==e.avail_in)return R(e,-5);if(0!==e.avail_in||0!==n.lookahead||t!==l&&666!==n.status){var o=2===n.strategy?function(e,t){for(var r;;){if(0===e.lookahead&&(j(e),0===e.lookahead)){if(t===l)return A;break}if(e.match_length=0,r=u._tr_tally(e,0,e.window[e.strstart]),e.lookahead--,e.strstart++,r&&(N(e,!1),0===e.strm.avail_out))return A}return e.insert=0,t===f?(N(e,!0),0===e.strm.avail_out?O:B):e.last_lit&&(N(e,!1),0===e.strm.avail_out)?A:I}(n,t):3===n.strategy?function(e,t){for(var r,n,i,s,a=e.window;;){if(e.lookahead<=S){if(j(e),e.lookahead<=S&&t===l)return A;if(0===e.lookahead)break}if(e.match_length=0,e.lookahead>=x&&0<e.strstart&&(n=a[i=e.strstart-1])===a[++i]&&n===a[++i]&&n===a[++i]){s=e.strstart+S;do{}while(n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&i<s);e.match_length=S-(s-i),e.match_length>e.lookahead&&(e.match_length=e.lookahead)}if(e.match_length>=x?(r=u._tr_tally(e,1,e.match_length-x),e.lookahead-=e.match_length,e.strstart+=e.match_length,e.match_length=0):(r=u._tr_tally(e,0,e.window[e.strstart]),e.lookahead--,e.strstart++),r&&(N(e,!1),0===e.strm.avail_out))return A}return e.insert=0,t===f?(N(e,!0),0===e.strm.avail_out?O:B):e.last_lit&&(N(e,!1),0===e.strm.avail_out)?A:I}(n,t):h[n.level].func(n,t);if(o!==O&&o!==B||(n.status=666),o===A||o===O)return 0===e.avail_out&&(n.last_flush=-1),m;if(o===I&&(1===t?u._tr_align(n):5!==t&&(u._tr_stored_block(n,0,0,!1),3===t&&(D(n.head),0===n.lookahead&&(n.strstart=0,n.block_start=0,n.insert=0))),F(e),0===e.avail_out))return n.last_flush=-1,m}return t!==f?m:n.wrap<=0?1:(2===n.wrap?(U(n,255&e.adler),U(n,e.adler>>8&255),U(n,e.adler>>16&255),U(n,e.adler>>24&255),U(n,255&e.total_in),U(n,e.total_in>>8&255),U(n,e.total_in>>16&255),U(n,e.total_in>>24&255)):(P(n,e.adler>>>16),P(n,65535&e.adler)),F(e),0<n.wrap&&(n.wrap=-n.wrap),0!==n.pending?m:1)},r.deflateEnd=function(e){var t;return e&&e.state?(t=e.state.status)!==C&&69!==t&&73!==t&&91!==t&&103!==t&&t!==E&&666!==t?R(e,_):(e.state=null,t===E?R(e,-3):m):_},r.deflateSetDictionary=function(e,t){var r,n,i,s,a,o,h,u,l=t.length;if(!e||!e.state)return _;if(2===(s=(r=e.state).wrap)||1===s&&r.status!==C||r.lookahead)return _;for(1===s&&(e.adler=d(e.adler,t,l,0)),r.wrap=0,l>=r.w_size&&(0===s&&(D(r.head),r.strstart=0,r.block_start=0,r.insert=0),u=new c.Buf8(r.w_size),c.arraySet(u,t,l-r.w_size,r.w_size,0),t=u,l=r.w_size),a=e.avail_in,o=e.next_in,h=e.input,e.avail_in=l,e.next_in=0,e.input=t,j(r);r.lookahead>=x;){for(n=r.strstart,i=r.lookahead-(x-1);r.ins_h=(r.ins_h<<r.hash_shift^r.window[n+x-1])&r.hash_mask,r.prev[n&r.w_mask]=r.head[r.ins_h],r.head[r.ins_h]=n,n++,--i;);r.strstart=n,r.lookahead=x-1,j(r)}return r.strstart+=r.lookahead,r.block_start=r.strstart,r.insert=r.lookahead,r.lookahead=0,r.match_length=r.prev_length=x-1,r.match_available=0,e.next_in=o,e.input=h,e.avail_in=a,r.wrap=s,m},r.deflateInfo="pako deflate (from Nodeca project)"},{"../utils/common":41,"./adler32":43,"./crc32":45,"./messages":51,"./trees":52}],47:[function(e,t,r){"use strict";t.exports=function(){this.text=0,this.time=0,this.xflags=0,this.os=0,this.extra=null,this.extra_len=0,this.name="",this.comment="",this.hcrc=0,this.done=!1}},{}],48:[function(e,t,r){"use strict";t.exports=function(e,t){var r,n,i,s,a,o,h,u,l,f,c,d,p,m,_,g,b,v,y,w,k,x,S,z,C;r=e.state,n=e.next_in,z=e.input,i=n+(e.avail_in-5),s=e.next_out,C=e.output,a=s-(t-e.avail_out),o=s+(e.avail_out-257),h=r.dmax,u=r.wsize,l=r.whave,f=r.wnext,c=r.window,d=r.hold,p=r.bits,m=r.lencode,_=r.distcode,g=(1<<r.lenbits)-1,b=(1<<r.distbits)-1;e:do{p<15&&(d+=z[n++]<<p,p+=8,d+=z[n++]<<p,p+=8),v=m[d&g];t:for(;;){if(d>>>=y=v>>>24,p-=y,0===(y=v>>>16&255))C[s++]=65535&v;else{if(!(16&y)){if(0==(64&y)){v=m[(65535&v)+(d&(1<<y)-1)];continue t}if(32&y){r.mode=12;break e}e.msg="invalid literal/length code",r.mode=30;break e}w=65535&v,(y&=15)&&(p<y&&(d+=z[n++]<<p,p+=8),w+=d&(1<<y)-1,d>>>=y,p-=y),p<15&&(d+=z[n++]<<p,p+=8,d+=z[n++]<<p,p+=8),v=_[d&b];r:for(;;){if(d>>>=y=v>>>24,p-=y,!(16&(y=v>>>16&255))){if(0==(64&y)){v=_[(65535&v)+(d&(1<<y)-1)];continue r}e.msg="invalid distance code",r.mode=30;break e}if(k=65535&v,p<(y&=15)&&(d+=z[n++]<<p,(p+=8)<y&&(d+=z[n++]<<p,p+=8)),h<(k+=d&(1<<y)-1)){e.msg="invalid distance too far back",r.mode=30;break e}if(d>>>=y,p-=y,(y=s-a)<k){if(l<(y=k-y)&&r.sane){e.msg="invalid distance too far back",r.mode=30;break e}if(S=c,(x=0)===f){if(x+=u-y,y<w){for(w-=y;C[s++]=c[x++],--y;);x=s-k,S=C}}else if(f<y){if(x+=u+f-y,(y-=f)<w){for(w-=y;C[s++]=c[x++],--y;);if(x=0,f<w){for(w-=y=f;C[s++]=c[x++],--y;);x=s-k,S=C}}}else if(x+=f-y,y<w){for(w-=y;C[s++]=c[x++],--y;);x=s-k,S=C}for(;2<w;)C[s++]=S[x++],C[s++]=S[x++],C[s++]=S[x++],w-=3;w&&(C[s++]=S[x++],1<w&&(C[s++]=S[x++]))}else{for(x=s-k;C[s++]=C[x++],C[s++]=C[x++],C[s++]=C[x++],2<(w-=3););w&&(C[s++]=C[x++],1<w&&(C[s++]=C[x++]))}break}}break}}while(n<i&&s<o);n-=w=p>>3,d&=(1<<(p-=w<<3))-1,e.next_in=n,e.next_out=s,e.avail_in=n<i?i-n+5:5-(n-i),e.avail_out=s<o?o-s+257:257-(s-o),r.hold=d,r.bits=p}},{}],49:[function(e,t,r){"use strict";var I=e("../utils/common"),O=e("./adler32"),B=e("./crc32"),R=e("./inffast"),T=e("./inftrees"),D=1,F=2,N=0,U=-2,P=1,n=852,i=592;function L(e){return(e>>>24&255)+(e>>>8&65280)+((65280&e)<<8)+((255&e)<<24)}function s(){this.mode=0,this.last=!1,this.wrap=0,this.havedict=!1,this.flags=0,this.dmax=0,this.check=0,this.total=0,this.head=null,this.wbits=0,this.wsize=0,this.whave=0,this.wnext=0,this.window=null,this.hold=0,this.bits=0,this.length=0,this.offset=0,this.extra=0,this.lencode=null,this.distcode=null,this.lenbits=0,this.distbits=0,this.ncode=0,this.nlen=0,this.ndist=0,this.have=0,this.next=null,this.lens=new I.Buf16(320),this.work=new I.Buf16(288),this.lendyn=null,this.distdyn=null,this.sane=0,this.back=0,this.was=0}function a(e){var t;return e&&e.state?(t=e.state,e.total_in=e.total_out=t.total=0,e.msg="",t.wrap&&(e.adler=1&t.wrap),t.mode=P,t.last=0,t.havedict=0,t.dmax=32768,t.head=null,t.hold=0,t.bits=0,t.lencode=t.lendyn=new I.Buf32(n),t.distcode=t.distdyn=new I.Buf32(i),t.sane=1,t.back=-1,N):U}function o(e){var t;return e&&e.state?((t=e.state).wsize=0,t.whave=0,t.wnext=0,a(e)):U}function h(e,t){var r,n;return e&&e.state?(n=e.state,t<0?(r=0,t=-t):(r=1+(t>>4),t<48&&(t&=15)),t&&(t<8||15<t)?U:(null!==n.window&&n.wbits!==t&&(n.window=null),n.wrap=r,n.wbits=t,o(e))):U}function u(e,t){var r,n;return e?(n=new s,(e.state=n).window=null,(r=h(e,t))!==N&&(e.state=null),r):U}var l,f,c=!0;function j(e){if(c){var t;for(l=new I.Buf32(512),f=new I.Buf32(32),t=0;t<144;)e.lens[t++]=8;for(;t<256;)e.lens[t++]=9;for(;t<280;)e.lens[t++]=7;for(;t<288;)e.lens[t++]=8;for(T(D,e.lens,0,288,l,0,e.work,{bits:9}),t=0;t<32;)e.lens[t++]=5;T(F,e.lens,0,32,f,0,e.work,{bits:5}),c=!1}e.lencode=l,e.lenbits=9,e.distcode=f,e.distbits=5}function Z(e,t,r,n){var i,s=e.state;return null===s.window&&(s.wsize=1<<s.wbits,s.wnext=0,s.whave=0,s.window=new I.Buf8(s.wsize)),n>=s.wsize?(I.arraySet(s.window,t,r-s.wsize,s.wsize,0),s.wnext=0,s.whave=s.wsize):(n<(i=s.wsize-s.wnext)&&(i=n),I.arraySet(s.window,t,r-n,i,s.wnext),(n-=i)?(I.arraySet(s.window,t,r-n,n,0),s.wnext=n,s.whave=s.wsize):(s.wnext+=i,s.wnext===s.wsize&&(s.wnext=0),s.whave<s.wsize&&(s.whave+=i))),0}r.inflateReset=o,r.inflateReset2=h,r.inflateResetKeep=a,r.inflateInit=function(e){return u(e,15)},r.inflateInit2=u,r.inflate=function(e,t){var r,n,i,s,a,o,h,u,l,f,c,d,p,m,_,g,b,v,y,w,k,x,S,z,C=0,E=new I.Buf8(4),A=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];if(!e||!e.state||!e.output||!e.input&&0!==e.avail_in)return U;12===(r=e.state).mode&&(r.mode=13),a=e.next_out,i=e.output,h=e.avail_out,s=e.next_in,n=e.input,o=e.avail_in,u=r.hold,l=r.bits,f=o,c=h,x=N;e:for(;;)switch(r.mode){case P:if(0===r.wrap){r.mode=13;break}for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(2&r.wrap&&35615===u){E[r.check=0]=255&u,E[1]=u>>>8&255,r.check=B(r.check,E,2,0),l=u=0,r.mode=2;break}if(r.flags=0,r.head&&(r.head.done=!1),!(1&r.wrap)||(((255&u)<<8)+(u>>8))%31){e.msg="incorrect header check",r.mode=30;break}if(8!=(15&u)){e.msg="unknown compression method",r.mode=30;break}if(l-=4,k=8+(15&(u>>>=4)),0===r.wbits)r.wbits=k;else if(k>r.wbits){e.msg="invalid window size",r.mode=30;break}r.dmax=1<<k,e.adler=r.check=1,r.mode=512&u?10:12,l=u=0;break;case 2:for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(r.flags=u,8!=(255&r.flags)){e.msg="unknown compression method",r.mode=30;break}if(57344&r.flags){e.msg="unknown header flags set",r.mode=30;break}r.head&&(r.head.text=u>>8&1),512&r.flags&&(E[0]=255&u,E[1]=u>>>8&255,r.check=B(r.check,E,2,0)),l=u=0,r.mode=3;case 3:for(;l<32;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.head&&(r.head.time=u),512&r.flags&&(E[0]=255&u,E[1]=u>>>8&255,E[2]=u>>>16&255,E[3]=u>>>24&255,r.check=B(r.check,E,4,0)),l=u=0,r.mode=4;case 4:for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.head&&(r.head.xflags=255&u,r.head.os=u>>8),512&r.flags&&(E[0]=255&u,E[1]=u>>>8&255,r.check=B(r.check,E,2,0)),l=u=0,r.mode=5;case 5:if(1024&r.flags){for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.length=u,r.head&&(r.head.extra_len=u),512&r.flags&&(E[0]=255&u,E[1]=u>>>8&255,r.check=B(r.check,E,2,0)),l=u=0}else r.head&&(r.head.extra=null);r.mode=6;case 6:if(1024&r.flags&&(o<(d=r.length)&&(d=o),d&&(r.head&&(k=r.head.extra_len-r.length,r.head.extra||(r.head.extra=new Array(r.head.extra_len)),I.arraySet(r.head.extra,n,s,d,k)),512&r.flags&&(r.check=B(r.check,n,d,s)),o-=d,s+=d,r.length-=d),r.length))break e;r.length=0,r.mode=7;case 7:if(2048&r.flags){if(0===o)break e;for(d=0;k=n[s+d++],r.head&&k&&r.length<65536&&(r.head.name+=String.fromCharCode(k)),k&&d<o;);if(512&r.flags&&(r.check=B(r.check,n,d,s)),o-=d,s+=d,k)break e}else r.head&&(r.head.name=null);r.length=0,r.mode=8;case 8:if(4096&r.flags){if(0===o)break e;for(d=0;k=n[s+d++],r.head&&k&&r.length<65536&&(r.head.comment+=String.fromCharCode(k)),k&&d<o;);if(512&r.flags&&(r.check=B(r.check,n,d,s)),o-=d,s+=d,k)break e}else r.head&&(r.head.comment=null);r.mode=9;case 9:if(512&r.flags){for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(u!==(65535&r.check)){e.msg="header crc mismatch",r.mode=30;break}l=u=0}r.head&&(r.head.hcrc=r.flags>>9&1,r.head.done=!0),e.adler=r.check=0,r.mode=12;break;case 10:for(;l<32;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}e.adler=r.check=L(u),l=u=0,r.mode=11;case 11:if(0===r.havedict)return e.next_out=a,e.avail_out=h,e.next_in=s,e.avail_in=o,r.hold=u,r.bits=l,2;e.adler=r.check=1,r.mode=12;case 12:if(5===t||6===t)break e;case 13:if(r.last){u>>>=7&l,l-=7&l,r.mode=27;break}for(;l<3;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}switch(r.last=1&u,l-=1,3&(u>>>=1)){case 0:r.mode=14;break;case 1:if(j(r),r.mode=20,6!==t)break;u>>>=2,l-=2;break e;case 2:r.mode=17;break;case 3:e.msg="invalid block type",r.mode=30}u>>>=2,l-=2;break;case 14:for(u>>>=7&l,l-=7&l;l<32;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if((65535&u)!=(u>>>16^65535)){e.msg="invalid stored block lengths",r.mode=30;break}if(r.length=65535&u,l=u=0,r.mode=15,6===t)break e;case 15:r.mode=16;case 16:if(d=r.length){if(o<d&&(d=o),h<d&&(d=h),0===d)break e;I.arraySet(i,n,s,d,a),o-=d,s+=d,h-=d,a+=d,r.length-=d;break}r.mode=12;break;case 17:for(;l<14;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(r.nlen=257+(31&u),u>>>=5,l-=5,r.ndist=1+(31&u),u>>>=5,l-=5,r.ncode=4+(15&u),u>>>=4,l-=4,286<r.nlen||30<r.ndist){e.msg="too many length or distance symbols",r.mode=30;break}r.have=0,r.mode=18;case 18:for(;r.have<r.ncode;){for(;l<3;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.lens[A[r.have++]]=7&u,u>>>=3,l-=3}for(;r.have<19;)r.lens[A[r.have++]]=0;if(r.lencode=r.lendyn,r.lenbits=7,S={bits:r.lenbits},x=T(0,r.lens,0,19,r.lencode,0,r.work,S),r.lenbits=S.bits,x){e.msg="invalid code lengths set",r.mode=30;break}r.have=0,r.mode=19;case 19:for(;r.have<r.nlen+r.ndist;){for(;g=(C=r.lencode[u&(1<<r.lenbits)-1])>>>16&255,b=65535&C,!((_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(b<16)u>>>=_,l-=_,r.lens[r.have++]=b;else{if(16===b){for(z=_+2;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(u>>>=_,l-=_,0===r.have){e.msg="invalid bit length repeat",r.mode=30;break}k=r.lens[r.have-1],d=3+(3&u),u>>>=2,l-=2}else if(17===b){for(z=_+3;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}l-=_,k=0,d=3+(7&(u>>>=_)),u>>>=3,l-=3}else{for(z=_+7;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}l-=_,k=0,d=11+(127&(u>>>=_)),u>>>=7,l-=7}if(r.have+d>r.nlen+r.ndist){e.msg="invalid bit length repeat",r.mode=30;break}for(;d--;)r.lens[r.have++]=k}}if(30===r.mode)break;if(0===r.lens[256]){e.msg="invalid code -- missing end-of-block",r.mode=30;break}if(r.lenbits=9,S={bits:r.lenbits},x=T(D,r.lens,0,r.nlen,r.lencode,0,r.work,S),r.lenbits=S.bits,x){e.msg="invalid literal/lengths set",r.mode=30;break}if(r.distbits=6,r.distcode=r.distdyn,S={bits:r.distbits},x=T(F,r.lens,r.nlen,r.ndist,r.distcode,0,r.work,S),r.distbits=S.bits,x){e.msg="invalid distances set",r.mode=30;break}if(r.mode=20,6===t)break e;case 20:r.mode=21;case 21:if(6<=o&&258<=h){e.next_out=a,e.avail_out=h,e.next_in=s,e.avail_in=o,r.hold=u,r.bits=l,R(e,c),a=e.next_out,i=e.output,h=e.avail_out,s=e.next_in,n=e.input,o=e.avail_in,u=r.hold,l=r.bits,12===r.mode&&(r.back=-1);break}for(r.back=0;g=(C=r.lencode[u&(1<<r.lenbits)-1])>>>16&255,b=65535&C,!((_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(g&&0==(240&g)){for(v=_,y=g,w=b;g=(C=r.lencode[w+((u&(1<<v+y)-1)>>v)])>>>16&255,b=65535&C,!(v+(_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}u>>>=v,l-=v,r.back+=v}if(u>>>=_,l-=_,r.back+=_,r.length=b,0===g){r.mode=26;break}if(32&g){r.back=-1,r.mode=12;break}if(64&g){e.msg="invalid literal/length code",r.mode=30;break}r.extra=15&g,r.mode=22;case 22:if(r.extra){for(z=r.extra;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.length+=u&(1<<r.extra)-1,u>>>=r.extra,l-=r.extra,r.back+=r.extra}r.was=r.length,r.mode=23;case 23:for(;g=(C=r.distcode[u&(1<<r.distbits)-1])>>>16&255,b=65535&C,!((_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(0==(240&g)){for(v=_,y=g,w=b;g=(C=r.distcode[w+((u&(1<<v+y)-1)>>v)])>>>16&255,b=65535&C,!(v+(_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}u>>>=v,l-=v,r.back+=v}if(u>>>=_,l-=_,r.back+=_,64&g){e.msg="invalid distance code",r.mode=30;break}r.offset=b,r.extra=15&g,r.mode=24;case 24:if(r.extra){for(z=r.extra;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.offset+=u&(1<<r.extra)-1,u>>>=r.extra,l-=r.extra,r.back+=r.extra}if(r.offset>r.dmax){e.msg="invalid distance too far back",r.mode=30;break}r.mode=25;case 25:if(0===h)break e;if(d=c-h,r.offset>d){if((d=r.offset-d)>r.whave&&r.sane){e.msg="invalid distance too far back",r.mode=30;break}p=d>r.wnext?(d-=r.wnext,r.wsize-d):r.wnext-d,d>r.length&&(d=r.length),m=r.window}else m=i,p=a-r.offset,d=r.length;for(h<d&&(d=h),h-=d,r.length-=d;i[a++]=m[p++],--d;);0===r.length&&(r.mode=21);break;case 26:if(0===h)break e;i[a++]=r.length,h--,r.mode=21;break;case 27:if(r.wrap){for(;l<32;){if(0===o)break e;o--,u|=n[s++]<<l,l+=8}if(c-=h,e.total_out+=c,r.total+=c,c&&(e.adler=r.check=r.flags?B(r.check,i,c,a-c):O(r.check,i,c,a-c)),c=h,(r.flags?u:L(u))!==r.check){e.msg="incorrect data check",r.mode=30;break}l=u=0}r.mode=28;case 28:if(r.wrap&&r.flags){for(;l<32;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(u!==(4294967295&r.total)){e.msg="incorrect length check",r.mode=30;break}l=u=0}r.mode=29;case 29:x=1;break e;case 30:x=-3;break e;case 31:return-4;case 32:default:return U}return e.next_out=a,e.avail_out=h,e.next_in=s,e.avail_in=o,r.hold=u,r.bits=l,(r.wsize||c!==e.avail_out&&r.mode<30&&(r.mode<27||4!==t))&&Z(e,e.output,e.next_out,c-e.avail_out)?(r.mode=31,-4):(f-=e.avail_in,c-=e.avail_out,e.total_in+=f,e.total_out+=c,r.total+=c,r.wrap&&c&&(e.adler=r.check=r.flags?B(r.check,i,c,e.next_out-c):O(r.check,i,c,e.next_out-c)),e.data_type=r.bits+(r.last?64:0)+(12===r.mode?128:0)+(20===r.mode||15===r.mode?256:0),(0==f&&0===c||4===t)&&x===N&&(x=-5),x)},r.inflateEnd=function(e){if(!e||!e.state)return U;var t=e.state;return t.window&&(t.window=null),e.state=null,N},r.inflateGetHeader=function(e,t){var r;return e&&e.state?0==(2&(r=e.state).wrap)?U:((r.head=t).done=!1,N):U},r.inflateSetDictionary=function(e,t){var r,n=t.length;return e&&e.state?0!==(r=e.state).wrap&&11!==r.mode?U:11===r.mode&&O(1,t,n,0)!==r.check?-3:Z(e,t,n,n)?(r.mode=31,-4):(r.havedict=1,N):U},r.inflateInfo="pako inflate (from Nodeca project)"},{"../utils/common":41,"./adler32":43,"./crc32":45,"./inffast":48,"./inftrees":50}],50:[function(e,t,r){"use strict";var D=e("../utils/common"),F=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258,0,0],N=[16,16,16,16,16,16,16,16,17,17,17,17,18,18,18,18,19,19,19,19,20,20,20,20,21,21,21,21,16,72,78],U=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577,0,0],P=[16,16,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,64,64];t.exports=function(e,t,r,n,i,s,a,o){var h,u,l,f,c,d,p,m,_,g=o.bits,b=0,v=0,y=0,w=0,k=0,x=0,S=0,z=0,C=0,E=0,A=null,I=0,O=new D.Buf16(16),B=new D.Buf16(16),R=null,T=0;for(b=0;b<=15;b++)O[b]=0;for(v=0;v<n;v++)O[t[r+v]]++;for(k=g,w=15;1<=w&&0===O[w];w--);if(w<k&&(k=w),0===w)return i[s++]=20971520,i[s++]=20971520,o.bits=1,0;for(y=1;y<w&&0===O[y];y++);for(k<y&&(k=y),b=z=1;b<=15;b++)if(z<<=1,(z-=O[b])<0)return-1;if(0<z&&(0===e||1!==w))return-1;for(B[1]=0,b=1;b<15;b++)B[b+1]=B[b]+O[b];for(v=0;v<n;v++)0!==t[r+v]&&(a[B[t[r+v]]++]=v);if(d=0===e?(A=R=a,19):1===e?(A=F,I-=257,R=N,T-=257,256):(A=U,R=P,-1),b=y,c=s,S=v=E=0,l=-1,f=(C=1<<(x=k))-1,1===e&&852<C||2===e&&592<C)return 1;for(;;){for(p=b-S,_=a[v]<d?(m=0,a[v]):a[v]>d?(m=R[T+a[v]],A[I+a[v]]):(m=96,0),h=1<<b-S,y=u=1<<x;i[c+(E>>S)+(u-=h)]=p<<24|m<<16|_|0,0!==u;);for(h=1<<b-1;E&h;)h>>=1;if(0!==h?(E&=h-1,E+=h):E=0,v++,0==--O[b]){if(b===w)break;b=t[r+a[v]]}if(k<b&&(E&f)!==l){for(0===S&&(S=k),c+=y,z=1<<(x=b-S);x+S<w&&!((z-=O[x+S])<=0);)x++,z<<=1;if(C+=1<<x,1===e&&852<C||2===e&&592<C)return 1;i[l=E&f]=k<<24|x<<16|c-s|0}}return 0!==E&&(i[c+E]=b-S<<24|64<<16|0),o.bits=k,0}},{"../utils/common":41}],51:[function(e,t,r){"use strict";t.exports={2:"need dictionary",1:"stream end",0:"","-1":"file error","-2":"stream error","-3":"data error","-4":"insufficient memory","-5":"buffer error","-6":"incompatible version"}},{}],52:[function(e,t,r){"use strict";var i=e("../utils/common"),o=0,h=1;function n(e){for(var t=e.length;0<=--t;)e[t]=0}var s=0,a=29,u=256,l=u+1+a,f=30,c=19,_=2*l+1,g=15,d=16,p=7,m=256,b=16,v=17,y=18,w=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0],k=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13],x=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,7],S=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15],z=new Array(2*(l+2));n(z);var C=new Array(2*f);n(C);var E=new Array(512);n(E);var A=new Array(256);n(A);var I=new Array(a);n(I);var O,B,R,T=new Array(f);function D(e,t,r,n,i){this.static_tree=e,this.extra_bits=t,this.extra_base=r,this.elems=n,this.max_length=i,this.has_stree=e&&e.length}function F(e,t){this.dyn_tree=e,this.max_code=0,this.stat_desc=t}function N(e){return e<256?E[e]:E[256+(e>>>7)]}function U(e,t){e.pending_buf[e.pending++]=255&t,e.pending_buf[e.pending++]=t>>>8&255}function P(e,t,r){e.bi_valid>d-r?(e.bi_buf|=t<<e.bi_valid&65535,U(e,e.bi_buf),e.bi_buf=t>>d-e.bi_valid,e.bi_valid+=r-d):(e.bi_buf|=t<<e.bi_valid&65535,e.bi_valid+=r)}function L(e,t,r){P(e,r[2*t],r[2*t+1])}function j(e,t){for(var r=0;r|=1&e,e>>>=1,r<<=1,0<--t;);return r>>>1}function Z(e,t,r){var n,i,s=new Array(g+1),a=0;for(n=1;n<=g;n++)s[n]=a=a+r[n-1]<<1;for(i=0;i<=t;i++){var o=e[2*i+1];0!==o&&(e[2*i]=j(s[o]++,o))}}function W(e){var t;for(t=0;t<l;t++)e.dyn_ltree[2*t]=0;for(t=0;t<f;t++)e.dyn_dtree[2*t]=0;for(t=0;t<c;t++)e.bl_tree[2*t]=0;e.dyn_ltree[2*m]=1,e.opt_len=e.static_len=0,e.last_lit=e.matches=0}function M(e){8<e.bi_valid?U(e,e.bi_buf):0<e.bi_valid&&(e.pending_buf[e.pending++]=e.bi_buf),e.bi_buf=0,e.bi_valid=0}function H(e,t,r,n){var i=2*t,s=2*r;return e[i]<e[s]||e[i]===e[s]&&n[t]<=n[r]}function G(e,t,r){for(var n=e.heap[r],i=r<<1;i<=e.heap_len&&(i<e.heap_len&&H(t,e.heap[i+1],e.heap[i],e.depth)&&i++,!H(t,n,e.heap[i],e.depth));)e.heap[r]=e.heap[i],r=i,i<<=1;e.heap[r]=n}function K(e,t,r){var n,i,s,a,o=0;if(0!==e.last_lit)for(;n=e.pending_buf[e.d_buf+2*o]<<8|e.pending_buf[e.d_buf+2*o+1],i=e.pending_buf[e.l_buf+o],o++,0===n?L(e,i,t):(L(e,(s=A[i])+u+1,t),0!==(a=w[s])&&P(e,i-=I[s],a),L(e,s=N(--n),r),0!==(a=k[s])&&P(e,n-=T[s],a)),o<e.last_lit;);L(e,m,t)}function Y(e,t){var r,n,i,s=t.dyn_tree,a=t.stat_desc.static_tree,o=t.stat_desc.has_stree,h=t.stat_desc.elems,u=-1;for(e.heap_len=0,e.heap_max=_,r=0;r<h;r++)0!==s[2*r]?(e.heap[++e.heap_len]=u=r,e.depth[r]=0):s[2*r+1]=0;for(;e.heap_len<2;)s[2*(i=e.heap[++e.heap_len]=u<2?++u:0)]=1,e.depth[i]=0,e.opt_len--,o&&(e.static_len-=a[2*i+1]);for(t.max_code=u,r=e.heap_len>>1;1<=r;r--)G(e,s,r);for(i=h;r=e.heap[1],e.heap[1]=e.heap[e.heap_len--],G(e,s,1),n=e.heap[1],e.heap[--e.heap_max]=r,e.heap[--e.heap_max]=n,s[2*i]=s[2*r]+s[2*n],e.depth[i]=(e.depth[r]>=e.depth[n]?e.depth[r]:e.depth[n])+1,s[2*r+1]=s[2*n+1]=i,e.heap[1]=i++,G(e,s,1),2<=e.heap_len;);e.heap[--e.heap_max]=e.heap[1],function(e,t){var r,n,i,s,a,o,h=t.dyn_tree,u=t.max_code,l=t.stat_desc.static_tree,f=t.stat_desc.has_stree,c=t.stat_desc.extra_bits,d=t.stat_desc.extra_base,p=t.stat_desc.max_length,m=0;for(s=0;s<=g;s++)e.bl_count[s]=0;for(h[2*e.heap[e.heap_max]+1]=0,r=e.heap_max+1;r<_;r++)p<(s=h[2*h[2*(n=e.heap[r])+1]+1]+1)&&(s=p,m++),h[2*n+1]=s,u<n||(e.bl_count[s]++,a=0,d<=n&&(a=c[n-d]),o=h[2*n],e.opt_len+=o*(s+a),f&&(e.static_len+=o*(l[2*n+1]+a)));if(0!==m){do{for(s=p-1;0===e.bl_count[s];)s--;e.bl_count[s]--,e.bl_count[s+1]+=2,e.bl_count[p]--,m-=2}while(0<m);for(s=p;0!==s;s--)for(n=e.bl_count[s];0!==n;)u<(i=e.heap[--r])||(h[2*i+1]!==s&&(e.opt_len+=(s-h[2*i+1])*h[2*i],h[2*i+1]=s),n--)}}(e,t),Z(s,u,e.bl_count)}function X(e,t,r){var n,i,s=-1,a=t[1],o=0,h=7,u=4;for(0===a&&(h=138,u=3),t[2*(r+1)+1]=65535,n=0;n<=r;n++)i=a,a=t[2*(n+1)+1],++o<h&&i===a||(o<u?e.bl_tree[2*i]+=o:0!==i?(i!==s&&e.bl_tree[2*i]++,e.bl_tree[2*b]++):o<=10?e.bl_tree[2*v]++:e.bl_tree[2*y]++,s=i,u=(o=0)===a?(h=138,3):i===a?(h=6,3):(h=7,4))}function V(e,t,r){var n,i,s=-1,a=t[1],o=0,h=7,u=4;for(0===a&&(h=138,u=3),n=0;n<=r;n++)if(i=a,a=t[2*(n+1)+1],!(++o<h&&i===a)){if(o<u)for(;L(e,i,e.bl_tree),0!=--o;);else 0!==i?(i!==s&&(L(e,i,e.bl_tree),o--),L(e,b,e.bl_tree),P(e,o-3,2)):o<=10?(L(e,v,e.bl_tree),P(e,o-3,3)):(L(e,y,e.bl_tree),P(e,o-11,7));s=i,u=(o=0)===a?(h=138,3):i===a?(h=6,3):(h=7,4)}}n(T);var q=!1;function J(e,t,r,n){P(e,(s<<1)+(n?1:0),3),function(e,t,r,n){M(e),n&&(U(e,r),U(e,~r)),i.arraySet(e.pending_buf,e.window,t,r,e.pending),e.pending+=r}(e,t,r,!0)}r._tr_init=function(e){q||(function(){var e,t,r,n,i,s=new Array(g+1);for(n=r=0;n<a-1;n++)for(I[n]=r,e=0;e<1<<w[n];e++)A[r++]=n;for(A[r-1]=n,n=i=0;n<16;n++)for(T[n]=i,e=0;e<1<<k[n];e++)E[i++]=n;for(i>>=7;n<f;n++)for(T[n]=i<<7,e=0;e<1<<k[n]-7;e++)E[256+i++]=n;for(t=0;t<=g;t++)s[t]=0;for(e=0;e<=143;)z[2*e+1]=8,e++,s[8]++;for(;e<=255;)z[2*e+1]=9,e++,s[9]++;for(;e<=279;)z[2*e+1]=7,e++,s[7]++;for(;e<=287;)z[2*e+1]=8,e++,s[8]++;for(Z(z,l+1,s),e=0;e<f;e++)C[2*e+1]=5,C[2*e]=j(e,5);O=new D(z,w,u+1,l,g),B=new D(C,k,0,f,g),R=new D(new Array(0),x,0,c,p)}(),q=!0),e.l_desc=new F(e.dyn_ltree,O),e.d_desc=new F(e.dyn_dtree,B),e.bl_desc=new F(e.bl_tree,R),e.bi_buf=0,e.bi_valid=0,W(e)},r._tr_stored_block=J,r._tr_flush_block=function(e,t,r,n){var i,s,a=0;0<e.level?(2===e.strm.data_type&&(e.strm.data_type=function(e){var t,r=4093624447;for(t=0;t<=31;t++,r>>>=1)if(1&r&&0!==e.dyn_ltree[2*t])return o;if(0!==e.dyn_ltree[18]||0!==e.dyn_ltree[20]||0!==e.dyn_ltree[26])return h;for(t=32;t<u;t++)if(0!==e.dyn_ltree[2*t])return h;return o}(e)),Y(e,e.l_desc),Y(e,e.d_desc),a=function(e){var t;for(X(e,e.dyn_ltree,e.l_desc.max_code),X(e,e.dyn_dtree,e.d_desc.max_code),Y(e,e.bl_desc),t=c-1;3<=t&&0===e.bl_tree[2*S[t]+1];t--);return e.opt_len+=3*(t+1)+5+5+4,t}(e),i=e.opt_len+3+7>>>3,(s=e.static_len+3+7>>>3)<=i&&(i=s)):i=s=r+5,r+4<=i&&-1!==t?J(e,t,r,n):4===e.strategy||s===i?(P(e,2+(n?1:0),3),K(e,z,C)):(P(e,4+(n?1:0),3),function(e,t,r,n){var i;for(P(e,t-257,5),P(e,r-1,5),P(e,n-4,4),i=0;i<n;i++)P(e,e.bl_tree[2*S[i]+1],3);V(e,e.dyn_ltree,t-1),V(e,e.dyn_dtree,r-1)}(e,e.l_desc.max_code+1,e.d_desc.max_code+1,a+1),K(e,e.dyn_ltree,e.dyn_dtree)),W(e),n&&M(e)},r._tr_tally=function(e,t,r){return e.pending_buf[e.d_buf+2*e.last_lit]=t>>>8&255,e.pending_buf[e.d_buf+2*e.last_lit+1]=255&t,e.pending_buf[e.l_buf+e.last_lit]=255&r,e.last_lit++,0===t?e.dyn_ltree[2*r]++:(e.matches++,t--,e.dyn_ltree[2*(A[r]+u+1)]++,e.dyn_dtree[2*N(t)]++),e.last_lit===e.lit_bufsize-1},r._tr_align=function(e){P(e,2,3),L(e,m,z),function(e){16===e.bi_valid?(U(e,e.bi_buf),e.bi_buf=0,e.bi_valid=0):8<=e.bi_valid&&(e.pending_buf[e.pending++]=255&e.bi_buf,e.bi_buf>>=8,e.bi_valid-=8)}(e)}},{"../utils/common":41}],53:[function(e,t,r){"use strict";t.exports=function(){this.input=null,this.next_in=0,this.avail_in=0,this.total_in=0,this.output=null,this.next_out=0,this.avail_out=0,this.total_out=0,this.msg="",this.state=null,this.data_type=2,this.adler=0}},{}],54:[function(e,t,r){(function(e){!function(r,n){"use strict";if(!r.setImmediate){var i,s,t,a,o=1,h={},u=!1,l=r.document,e=Object.getPrototypeOf&&Object.getPrototypeOf(r);e=e&&e.setTimeout?e:r,i="[object process]"==={}.toString.call(r.process)?function(e){process.nextTick(function(){c(e)})}:function(){if(r.postMessage&&!r.importScripts){var e=!0,t=r.onmessage;return r.onmessage=function(){e=!1},r.postMessage("","*"),r.onmessage=t,e}}()?(a="setImmediate$"+Math.random()+"$",r.addEventListener?r.addEventListener("message",d,!1):r.attachEvent("onmessage",d),function(e){r.postMessage(a+e,"*")}):r.MessageChannel?((t=new MessageChannel).port1.onmessage=function(e){c(e.data)},function(e){t.port2.postMessage(e)}):l&&"onreadystatechange"in l.createElement("script")?(s=l.documentElement,function(e){var t=l.createElement("script");t.onreadystatechange=function(){c(e),t.onreadystatechange=null,s.removeChild(t),t=null},s.appendChild(t)}):function(e){setTimeout(c,0,e)},e.setImmediate=function(e){"function"!=typeof e&&(e=new Function(""+e));for(var t=new Array(arguments.length-1),r=0;r<t.length;r++)t[r]=arguments[r+1];var n={callback:e,args:t};return h[o]=n,i(o),o++},e.clearImmediate=f}function f(e){delete h[e]}function c(e){if(u)setTimeout(c,0,e);else{var t=h[e];if(t){u=!0;try{!function(e){var t=e.callback,r=e.args;switch(r.length){case 0:t();break;case 1:t(r[0]);break;case 2:t(r[0],r[1]);break;case 3:t(r[0],r[1],r[2]);break;default:t.apply(n,r)}}(t)}finally{f(e),u=!1}}}}function d(e){e.source===r&&"string"==typeof e.data&&0===e.data.indexOf(a)&&c(+e.data.slice(a.length))}}("undefined"==typeof self?void 0===e?this:e:self)}).call(this,"undefined"!=typeof global?global:"undefined"!=typeof self?self:"undefined"!=typeof window?window:{})},{}]},{},[10])(10)});
+!function(e){if("object"==typeof exports&&"undefined"!=typeof module)module.exports=e();else if("function"==typeof define&&define.amd)define([],e);else{("undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof self?self:this).JSZip=e()}}(function(){return function s(a,o,h){function u(r,e){if(!o[r]){if(!a[r]){var t="function"==typeof require&&require;if(!e&&t)return t(r,!0);if(l)return l(r,!0);var n=new Error("Cannot find module '"+r+"'");throw n.code="MODULE_NOT_FOUND",n}var i=o[r]={exports:{}};a[r][0].call(i.exports,function(e){var t=a[r][1][e];return u(t||e)},i,i.exports,s,a,o,h)}return o[r].exports}for(var l="function"==typeof require&&require,e=0;e<h.length;e++)u(h[e]);return u}({1:[function(e,t,r){"use strict";var d=e("./utils"),c=e("./support"),p="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";r.encode=function(e){for(var t,r,n,i,s,a,o,h=[],u=0,l=e.length,f=l,c="string"!==d.getTypeOf(e);u<e.length;)f=l-u,n=c?(t=e[u++],r=u<l?e[u++]:0,u<l?e[u++]:0):(t=e.charCodeAt(u++),r=u<l?e.charCodeAt(u++):0,u<l?e.charCodeAt(u++):0),i=t>>2,s=(3&t)<<4|r>>4,a=1<f?(15&r)<<2|n>>6:64,o=2<f?63&n:64,h.push(p.charAt(i)+p.charAt(s)+p.charAt(a)+p.charAt(o));return h.join("")},r.decode=function(e){var t,r,n,i,s,a,o=0,h=0,u="data:";if(e.substr(0,u.length)===u)throw new Error("Invalid base64 input, it looks like a data url.");var l,f=3*(e=e.replace(/[^A-Za-z0-9+/=]/g,"")).length/4;if(e.charAt(e.length-1)===p.charAt(64)&&f--,e.charAt(e.length-2)===p.charAt(64)&&f--,f%1!=0)throw new Error("Invalid base64 input, bad content length.");for(l=c.uint8array?new Uint8Array(0|f):new Array(0|f);o<e.length;)t=p.indexOf(e.charAt(o++))<<2|(i=p.indexOf(e.charAt(o++)))>>4,r=(15&i)<<4|(s=p.indexOf(e.charAt(o++)))>>2,n=(3&s)<<6|(a=p.indexOf(e.charAt(o++))),l[h++]=t,64!==s&&(l[h++]=r),64!==a&&(l[h++]=n);return l}},{"./support":30,"./utils":32}],2:[function(e,t,r){"use strict";var n=e("./external"),i=e("./stream/DataWorker"),s=e("./stream/Crc32Probe"),a=e("./stream/DataLengthProbe");function o(e,t,r,n,i){this.compressedSize=e,this.uncompressedSize=t,this.crc32=r,this.compression=n,this.compressedContent=i}o.prototype={getContentWorker:function(){var e=new i(n.Promise.resolve(this.compressedContent)).pipe(this.compression.uncompressWorker()).pipe(new a("data_length")),t=this;return e.on("end",function(){if(this.streamInfo.data_length!==t.uncompressedSize)throw new Error("Bug : uncompressed data size mismatch")}),e},getCompressedWorker:function(){return new i(n.Promise.resolve(this.compressedContent)).withStreamInfo("compressedSize",this.compressedSize).withStreamInfo("uncompressedSize",this.uncompressedSize).withStreamInfo("crc32",this.crc32).withStreamInfo("compression",this.compression)}},o.createWorkerFrom=function(e,t,r){return e.pipe(new s).pipe(new a("uncompressedSize")).pipe(t.compressWorker(r)).pipe(new a("compressedSize")).withStreamInfo("compression",t)},t.exports=o},{"./external":6,"./stream/Crc32Probe":25,"./stream/DataLengthProbe":26,"./stream/DataWorker":27}],3:[function(e,t,r){"use strict";var n=e("./stream/GenericWorker");r.STORE={magic:"\0\0",compressWorker:function(){return new n("STORE compression")},uncompressWorker:function(){return new n("STORE decompression")}},r.DEFLATE=e("./flate")},{"./flate":7,"./stream/GenericWorker":28}],4:[function(e,t,r){"use strict";var n=e("./utils");var o=function(){for(var e,t=[],r=0;r<256;r++){e=r;for(var n=0;n<8;n++)e=1&e?3988292384^e>>>1:e>>>1;t[r]=e}return t}();t.exports=function(e,t){return void 0!==e&&e.length?"string"!==n.getTypeOf(e)?function(e,t,r,n){var i=o,s=n+r;e^=-1;for(var a=n;a<s;a++)e=e>>>8^i[255&(e^t[a])];return-1^e}(0|t,e,e.length,0):function(e,t,r,n){var i=o,s=n+r;e^=-1;for(var a=n;a<s;a++)e=e>>>8^i[255&(e^t.charCodeAt(a))];return-1^e}(0|t,e,e.length,0):0}},{"./utils":32}],5:[function(e,t,r){"use strict";r.base64=!1,r.binary=!1,r.dir=!1,r.createFolders=!0,r.date=null,r.compression=null,r.compressionOptions=null,r.comment=null,r.unixPermissions=null,r.dosPermissions=null},{}],6:[function(e,t,r){"use strict";var n=null;n="undefined"!=typeof Promise?Promise:e("lie"),t.exports={Promise:n}},{lie:37}],7:[function(e,t,r){"use strict";var n="undefined"!=typeof Uint8Array&&"undefined"!=typeof Uint16Array&&"undefined"!=typeof Uint32Array,i=e("pako"),s=e("./utils"),a=e("./stream/GenericWorker"),o=n?"uint8array":"array";function h(e,t){a.call(this,"FlateWorker/"+e),this._pako=null,this._pakoAction=e,this._pakoOptions=t,this.meta={}}r.magic="\b\0",s.inherits(h,a),h.prototype.processChunk=function(e){this.meta=e.meta,null===this._pako&&this._createPako(),this._pako.push(s.transformTo(o,e.data),!1)},h.prototype.flush=function(){a.prototype.flush.call(this),null===this._pako&&this._createPako(),this._pako.push([],!0)},h.prototype.cleanUp=function(){a.prototype.cleanUp.call(this),this._pako=null},h.prototype._createPako=function(){this._pako=new i[this._pakoAction]({raw:!0,level:this._pakoOptions.level||-1});var t=this;this._pako.onData=function(e){t.push({data:e,meta:t.meta})}},r.compressWorker=function(e){return new h("Deflate",e)},r.uncompressWorker=function(){return new h("Inflate",{})}},{"./stream/GenericWorker":28,"./utils":32,pako:38}],8:[function(e,t,r){"use strict";function A(e,t){var r,n="";for(r=0;r<t;r++)n+=String.fromCharCode(255&e),e>>>=8;return n}function n(e,t,r,n,i,s){var a,o,h=e.file,u=e.compression,l=s!==O.utf8encode,f=I.transformTo("string",s(h.name)),c=I.transformTo("string",O.utf8encode(h.name)),d=h.comment,p=I.transformTo("string",s(d)),m=I.transformTo("string",O.utf8encode(d)),_=c.length!==h.name.length,g=m.length!==d.length,b="",v="",y="",w=h.dir,k=h.date,x={crc32:0,compressedSize:0,uncompressedSize:0};t&&!r||(x.crc32=e.crc32,x.compressedSize=e.compressedSize,x.uncompressedSize=e.uncompressedSize);var S=0;t&&(S|=8),l||!_&&!g||(S|=2048);var z=0,C=0;w&&(z|=16),"UNIX"===i?(C=798,z|=function(e,t){var r=e;return e||(r=t?16893:33204),(65535&r)<<16}(h.unixPermissions,w)):(C=20,z|=function(e){return 63&(e||0)}(h.dosPermissions)),a=k.getUTCHours(),a<<=6,a|=k.getUTCMinutes(),a<<=5,a|=k.getUTCSeconds()/2,o=k.getUTCFullYear()-1980,o<<=4,o|=k.getUTCMonth()+1,o<<=5,o|=k.getUTCDate(),_&&(v=A(1,1)+A(B(f),4)+c,b+="up"+A(v.length,2)+v),g&&(y=A(1,1)+A(B(p),4)+m,b+="uc"+A(y.length,2)+y);var E="";return E+="\n\0",E+=A(S,2),E+=u.magic,E+=A(a,2),E+=A(o,2),E+=A(x.crc32,4),E+=A(x.compressedSize,4),E+=A(x.uncompressedSize,4),E+=A(f.length,2),E+=A(b.length,2),{fileRecord:R.LOCAL_FILE_HEADER+E+f+b,dirRecord:R.CENTRAL_FILE_HEADER+A(C,2)+E+A(p.length,2)+"\0\0\0\0"+A(z,4)+A(n,4)+f+b+p}}var I=e("../utils"),i=e("../stream/GenericWorker"),O=e("../utf8"),B=e("../crc32"),R=e("../signature");function s(e,t,r,n){i.call(this,"ZipFileWorker"),this.bytesWritten=0,this.zipComment=t,this.zipPlatform=r,this.encodeFileName=n,this.streamFiles=e,this.accumulate=!1,this.contentBuffer=[],this.dirRecords=[],this.currentSourceOffset=0,this.entriesCount=0,this.currentFile=null,this._sources=[]}I.inherits(s,i),s.prototype.push=function(e){var t=e.meta.percent||0,r=this.entriesCount,n=this._sources.length;this.accumulate?this.contentBuffer.push(e):(this.bytesWritten+=e.data.length,i.prototype.push.call(this,{data:e.data,meta:{currentFile:this.currentFile,percent:r?(t+100*(r-n-1))/r:100}}))},s.prototype.openedSource=function(e){this.currentSourceOffset=this.bytesWritten,this.currentFile=e.file.name;var t=this.streamFiles&&!e.file.dir;if(t){var r=n(e,t,!1,this.currentSourceOffset,this.zipPlatform,this.encodeFileName);this.push({data:r.fileRecord,meta:{percent:0}})}else this.accumulate=!0},s.prototype.closedSource=function(e){this.accumulate=!1;var t=this.streamFiles&&!e.file.dir,r=n(e,t,!0,this.currentSourceOffset,this.zipPlatform,this.encodeFileName);if(this.dirRecords.push(r.dirRecord),t)this.push({data:function(e){return R.DATA_DESCRIPTOR+A(e.crc32,4)+A(e.compressedSize,4)+A(e.uncompressedSize,4)}(e),meta:{percent:100}});else for(this.push({data:r.fileRecord,meta:{percent:0}});this.contentBuffer.length;)this.push(this.contentBuffer.shift());this.currentFile=null},s.prototype.flush=function(){for(var e=this.bytesWritten,t=0;t<this.dirRecords.length;t++)this.push({data:this.dirRecords[t],meta:{percent:100}});var r=this.bytesWritten-e,n=function(e,t,r,n,i){var s=I.transformTo("string",i(n));return R.CENTRAL_DIRECTORY_END+"\0\0\0\0"+A(e,2)+A(e,2)+A(t,4)+A(r,4)+A(s.length,2)+s}(this.dirRecords.length,r,e,this.zipComment,this.encodeFileName);this.push({data:n,meta:{percent:100}})},s.prototype.prepareNextSource=function(){this.previous=this._sources.shift(),this.openedSource(this.previous.streamInfo),this.isPaused?this.previous.pause():this.previous.resume()},s.prototype.registerPrevious=function(e){this._sources.push(e);var t=this;return e.on("data",function(e){t.processChunk(e)}),e.on("end",function(){t.closedSource(t.previous.streamInfo),t._sources.length?t.prepareNextSource():t.end()}),e.on("error",function(e){t.error(e)}),this},s.prototype.resume=function(){return!!i.prototype.resume.call(this)&&(!this.previous&&this._sources.length?(this.prepareNextSource(),!0):this.previous||this._sources.length||this.generatedError?void 0:(this.end(),!0))},s.prototype.error=function(e){var t=this._sources;if(!i.prototype.error.call(this,e))return!1;for(var r=0;r<t.length;r++)try{t[r].error(e)}catch(e){}return!0},s.prototype.lock=function(){i.prototype.lock.call(this);for(var e=this._sources,t=0;t<e.length;t++)e[t].lock()},t.exports=s},{"../crc32":4,"../signature":23,"../stream/GenericWorker":28,"../utf8":31,"../utils":32}],9:[function(e,t,r){"use strict";var u=e("../compressions"),n=e("./ZipFileWorker");r.generateWorker=function(e,a,t){var o=new n(a.streamFiles,t,a.platform,a.encodeFileName),h=0;try{e.forEach(function(e,t){h++;var r=function(e,t){var r=e||t,n=u[r];if(!n)throw new Error(r+" is not a valid compression method !");return n}(t.options.compression,a.compression),n=t.options.compressionOptions||a.compressionOptions||{},i=t.dir,s=t.date;t._compressWorker(r,n).withStreamInfo("file",{name:e,dir:i,date:s,comment:t.comment||"",unixPermissions:t.unixPermissions,dosPermissions:t.dosPermissions}).pipe(o)}),o.entriesCount=h}catch(e){o.error(e)}return o}},{"../compressions":3,"./ZipFileWorker":8}],10:[function(e,t,r){"use strict";function n(){if(!(this instanceof n))return new n;if(arguments.length)throw new Error("The constructor with parameters has been removed in JSZip 3.0, please check the upgrade guide.");this.files=Object.create(null),this.comment=null,this.root="",this.clone=function(){var e=new n;for(var t in this)"function"!=typeof this[t]&&(e[t]=this[t]);return e}}(n.prototype=e("./object")).loadAsync=e("./load"),n.support=e("./support"),n.defaults=e("./defaults"),n.version="3.10.2",n.loadAsync=function(e,t){return(new n).loadAsync(e,t)},n.external=e("./external"),t.exports=n},{"./defaults":5,"./external":6,"./load":11,"./object":15,"./support":30}],11:[function(e,t,r){"use strict";var u=e("./utils"),i=e("./external"),n=e("./utf8"),s=e("./zipEntries"),a=e("./stream/Crc32Probe"),l=e("./nodejsUtils");function f(n){return new i.Promise(function(e,t){var r=n.decompressed.getContentWorker().pipe(new a);r.on("error",function(e){t(e)}).on("end",function(){r.streamInfo.crc32!==n.decompressed.crc32?t(new Error("Corrupted zip : CRC32 mismatch")):e()}).resume()})}t.exports=function(e,o){var h=this;return o=u.extend(o||{},{base64:!1,checkCRC32:!1,optimizedBinaryString:!1,createFolders:!1,decodeFileName:n.utf8decode}),l.isNode&&l.isStream(e)?i.Promise.reject(new Error("JSZip can't accept a stream when loading a zip file.")):u.prepareContent("the loaded zip file",e,!0,o.optimizedBinaryString,o.base64).then(function(e){var t=new s(o);return t.load(e),t}).then(function(e){var t=[i.Promise.resolve(e)],r=e.files;if(o.checkCRC32)for(var n=0;n<r.length;n++)t.push(f(r[n]));return i.Promise.all(t)}).then(function(e){for(var t=e.shift(),r=t.files,n=0;n<r.length;n++){var i=r[n],s=i.fileNameStr,a=u.resolve(i.fileNameStr);h.file(a,i.decompressed,{binary:!0,optimizedBinaryString:!0,date:i.date,dir:i.dir,comment:i.fileCommentStr.length?i.fileCommentStr:null,unixPermissions:i.unixPermissions,dosPermissions:i.dosPermissions,createFolders:o.createFolders}),i.dir||(h.file(a).unsafeOriginalName=s)}return t.zipComment.length&&(h.comment=t.zipComment),h})}},{"./external":6,"./nodejsUtils":14,"./stream/Crc32Probe":25,"./utf8":31,"./utils":32,"./zipEntries":33}],12:[function(e,t,r){"use strict";var n=e("../utils"),i=e("../stream/GenericWorker");function s(e,t){i.call(this,"Nodejs stream input adapter for "+e),this._upstreamEnded=!1,this._bindStream(t)}n.inherits(s,i),s.prototype._bindStream=function(e){var t=this;(this._stream=e).pause(),e.on("data",function(e){t.push({data:e,meta:{percent:0}})}).on("error",function(e){t.isPaused?this.generatedError=e:t.error(e)}).on("end",function(){t.isPaused?t._upstreamEnded=!0:t.end()})},s.prototype.pause=function(){return!!i.prototype.pause.call(this)&&(this._stream.pause(),!0)},s.prototype.resume=function(){return!!i.prototype.resume.call(this)&&(this._upstreamEnded?this.end():this._stream.resume(),!0)},t.exports=s},{"../stream/GenericWorker":28,"../utils":32}],13:[function(e,t,r){"use strict";var i=e("readable-stream").Readable;function n(e,t,r){i.call(this,t),this._helper=e;var n=this;e.on("data",function(e,t){n.push(e)||n._helper.pause(),r&&r(t)}).on("error",function(e){n.emit("error",e)}).on("end",function(){n.push(null)})}e("../utils").inherits(n,i),n.prototype._read=function(){this._helper.resume()},t.exports=n},{"../utils":32,"readable-stream":16}],14:[function(e,t,r){"use strict";t.exports={isNode:"undefined"!=typeof Buffer,newBufferFrom:function(e,t){if(Buffer.from&&Buffer.from!==Uint8Array.from)return Buffer.from(e,t);if("number"==typeof e)throw new Error('The "data" argument must not be a number');return new Buffer(e,t)},allocBuffer:function(e){if(Buffer.alloc)return Buffer.alloc(e);var t=new Buffer(e);return t.fill(0),t},isBuffer:function(e){return Buffer.isBuffer(e)},isStream:function(e){return e&&"function"==typeof e.on&&"function"==typeof e.pause&&"function"==typeof e.resume}}},{}],15:[function(e,t,r){"use strict";function s(e,t,r){var n,i=u.getTypeOf(t),s=u.extend(r||{},f);s.date=s.date||new Date,null!==s.compression&&(s.compression=s.compression.toUpperCase()),"string"==typeof s.unixPermissions&&(s.unixPermissions=parseInt(s.unixPermissions,8)),s.unixPermissions&&16384&s.unixPermissions&&(s.dir=!0),s.dosPermissions&&16&s.dosPermissions&&(s.dir=!0),s.dir&&(e=g(e)),s.createFolders&&(n=_(e))&&b.call(this,n,!0);var a="string"===i&&!1===s.binary&&!1===s.base64;r&&void 0!==r.binary||(s.binary=!a),(t instanceof c&&0===t.uncompressedSize||s.dir||!t||0===t.length)&&(s.base64=!1,s.binary=!0,t="",s.compression="STORE",i="string");var o=null;o=t instanceof c||t instanceof l?t:p.isNode&&p.isStream(t)?new m(e,t):u.prepareContent(e,t,s.binary,s.optimizedBinaryString,s.base64);var h=new d(e,o,s);this.files[e]=h}var i=e("./utf8"),u=e("./utils"),l=e("./stream/GenericWorker"),a=e("./stream/StreamHelper"),f=e("./defaults"),c=e("./compressedObject"),d=e("./zipObject"),o=e("./generate"),p=e("./nodejsUtils"),m=e("./nodejs/NodejsStreamInputAdapter"),_=function(e){"/"===e.slice(-1)&&(e=e.substring(0,e.length-1));var t=e.lastIndexOf("/");return 0<t?e.substring(0,t):""},g=function(e){return"/"!==e.slice(-1)&&(e+="/"),e},b=function(e,t){return t=void 0!==t?t:f.createFolders,e=g(e),this.files[e]||s.call(this,e,null,{dir:!0,createFolders:t}),this.files[e]};function h(e){return"[object RegExp]"===Object.prototype.toString.call(e)}var n={load:function(){throw new Error("This method has been removed in JSZip 3.0, please check the upgrade guide.")},forEach:function(e){var t,r,n;for(t in this.files)n=this.files[t],(r=t.slice(this.root.length,t.length))&&t.slice(0,this.root.length)===this.root&&e(r,n)},filter:function(r){var n=[];return this.forEach(function(e,t){r(e,t)&&n.push(t)}),n},file:function(e,t,r){if(1!==arguments.length)return e=this.root+e,s.call(this,e,t,r),this;if(h(e)){var n=e;return this.filter(function(e,t){return!t.dir&&n.test(e)})}var i=this.files[this.root+e];return i&&!i.dir?i:null},folder:function(r){if(!r)return this;if(h(r))return this.filter(function(e,t){return t.dir&&r.test(e)});var e=this.root+r,t=b.call(this,e),n=this.clone();return n.root=t.name,n},remove:function(r){r=this.root+r;var e=this.files[r];if(e||("/"!==r.slice(-1)&&(r+="/"),e=this.files[r]),e&&!e.dir)delete this.files[r];else for(var t=this.filter(function(e,t){return t.name.slice(0,r.length)===r}),n=0;n<t.length;n++)delete this.files[t[n].name];return this},generate:function(){throw new Error("This method has been removed in JSZip 3.0, please check the upgrade guide.")},generateInternalStream:function(e){var t,r={};try{if((r=u.extend(e||{},{streamFiles:!1,compression:"STORE",compressionOptions:null,type:"",platform:"DOS",comment:null,mimeType:"application/zip",encodeFileName:i.utf8encode})).type=r.type.toLowerCase(),r.compression=r.compression.toUpperCase(),"binarystring"===r.type&&(r.type="string"),!r.type)throw new Error("No output type specified.");u.checkSupport(r.type),"darwin"!==r.platform&&"freebsd"!==r.platform&&"linux"!==r.platform&&"sunos"!==r.platform||(r.platform="UNIX"),"win32"===r.platform&&(r.platform="DOS");var n=r.comment||this.comment||"";t=o.generateWorker(this,r,n)}catch(e){(t=new l("error")).error(e)}return new a(t,r.type||"string",r.mimeType)},generateAsync:function(e,t){return this.generateInternalStream(e).accumulate(t)},generateNodeStream:function(e,t){return(e=e||{}).type||(e.type="nodebuffer"),this.generateInternalStream(e).toNodejsStream(t)}};t.exports=n},{"./compressedObject":2,"./defaults":5,"./generate":9,"./nodejs/NodejsStreamInputAdapter":12,"./nodejsUtils":14,"./stream/GenericWorker":28,"./stream/StreamHelper":29,"./utf8":31,"./utils":32,"./zipObject":35}],16:[function(e,t,r){"use strict";t.exports=e("stream")},{stream:void 0}],17:[function(e,t,r){"use strict";var n=e("./DataReader");function i(e){n.call(this,e);for(var t=0;t<this.data.length;t++)e[t]=255&e[t]}e("../utils").inherits(i,n),i.prototype.byteAt=function(e){return this.data[this.zero+e]},i.prototype.lastIndexOfSignature=function(e){for(var t=e.charCodeAt(0),r=e.charCodeAt(1),n=e.charCodeAt(2),i=e.charCodeAt(3),s=this.length-4;0<=s;--s)if(this.data[s]===t&&this.data[s+1]===r&&this.data[s+2]===n&&this.data[s+3]===i)return s-this.zero;return-1},i.prototype.readAndCheckSignature=function(e){var t=e.charCodeAt(0),r=e.charCodeAt(1),n=e.charCodeAt(2),i=e.charCodeAt(3),s=this.readData(4);return t===s[0]&&r===s[1]&&n===s[2]&&i===s[3]},i.prototype.readData=function(e){if(this.checkOffset(e),0===e)return[];var t=this.data.slice(this.zero+this.index,this.zero+this.index+e);return this.index+=e,t},t.exports=i},{"../utils":32,"./DataReader":18}],18:[function(e,t,r){"use strict";var n=e("../utils");function i(e){this.data=e,this.length=e.length,this.index=0,this.zero=0}i.prototype={checkOffset:function(e){this.checkIndex(this.index+e)},checkIndex:function(e){if(this.length<this.zero+e||e<0)throw new Error("End of data reached (data length = "+this.length+", asked index = "+e+"). Corrupted zip ?")},setIndex:function(e){this.checkIndex(e),this.index=e},skip:function(e){this.setIndex(this.index+e)},byteAt:function(){},readInt:function(e){var t,r=0;for(this.checkOffset(e),t=this.index+e-1;t>=this.index;t--)r=(r<<8)+this.byteAt(t);return this.index+=e,r},readString:function(e){return n.transformTo("string",this.readData(e))},readData:function(){},lastIndexOfSignature:function(){},readAndCheckSignature:function(){},readDate:function(){var e=this.readInt(4);return new Date(Date.UTC(1980+(e>>25&127),(e>>21&15)-1,e>>16&31,e>>11&31,e>>5&63,(31&e)<<1))}},t.exports=i},{"../utils":32}],19:[function(e,t,r){"use strict";var n=e("./Uint8ArrayReader");function i(e){n.call(this,e)}e("../utils").inherits(i,n),i.prototype.readData=function(e){this.checkOffset(e);var t=this.data.slice(this.zero+this.index,this.zero+this.index+e);return this.index+=e,t},t.exports=i},{"../utils":32,"./Uint8ArrayReader":21}],20:[function(e,t,r){"use strict";var n=e("./DataReader");function i(e){n.call(this,e)}e("../utils").inherits(i,n),i.prototype.byteAt=function(e){return this.data.charCodeAt(this.zero+e)},i.prototype.lastIndexOfSignature=function(e){return this.data.lastIndexOf(e)-this.zero},i.prototype.readAndCheckSignature=function(e){return e===this.readData(4)},i.prototype.readData=function(e){this.checkOffset(e);var t=this.data.slice(this.zero+this.index,this.zero+this.index+e);return this.index+=e,t},t.exports=i},{"../utils":32,"./DataReader":18}],21:[function(e,t,r){"use strict";var n=e("./ArrayReader");function i(e){n.call(this,e)}e("../utils").inherits(i,n),i.prototype.readData=function(e){if(this.checkOffset(e),0===e)return new Uint8Array(0);var t=this.data.subarray(this.zero+this.index,this.zero+this.index+e);return this.index+=e,t},t.exports=i},{"../utils":32,"./ArrayReader":17}],22:[function(e,t,r){"use strict";var n=e("../utils"),i=e("../support"),s=e("./ArrayReader"),a=e("./StringReader"),o=e("./NodeBufferReader"),h=e("./Uint8ArrayReader");t.exports=function(e){var t=n.getTypeOf(e);return n.checkSupport(t),"string"!==t||i.uint8array?"nodebuffer"===t?new o(e):i.uint8array?new h(n.transformTo("uint8array",e)):new s(n.transformTo("array",e)):new a(e)}},{"../support":30,"../utils":32,"./ArrayReader":17,"./NodeBufferReader":19,"./StringReader":20,"./Uint8ArrayReader":21}],23:[function(e,t,r){"use strict";r.LOCAL_FILE_HEADER="PK",r.CENTRAL_FILE_HEADER="PK",r.CENTRAL_DIRECTORY_END="PK",r.ZIP64_CENTRAL_DIRECTORY_LOCATOR="PK",r.ZIP64_CENTRAL_DIRECTORY_END="PK",r.DATA_DESCRIPTOR="PK\b"},{}],24:[function(e,t,r){"use strict";var n=e("./GenericWorker"),i=e("../utils");function s(e){n.call(this,"ConvertWorker to "+e),this.destType=e}i.inherits(s,n),s.prototype.processChunk=function(e){this.push({data:i.transformTo(this.destType,e.data),meta:e.meta})},t.exports=s},{"../utils":32,"./GenericWorker":28}],25:[function(e,t,r){"use strict";var n=e("./GenericWorker"),i=e("../crc32");function s(){n.call(this,"Crc32Probe"),this.withStreamInfo("crc32",0)}e("../utils").inherits(s,n),s.prototype.processChunk=function(e){this.streamInfo.crc32=i(e.data,this.streamInfo.crc32||0),this.push(e)},t.exports=s},{"../crc32":4,"../utils":32,"./GenericWorker":28}],26:[function(e,t,r){"use strict";var n=e("../utils"),i=e("./GenericWorker");function s(e){i.call(this,"DataLengthProbe for "+e),this.propName=e,this.withStreamInfo(e,0)}n.inherits(s,i),s.prototype.processChunk=function(e){if(e){var t=this.streamInfo[this.propName]||0;this.streamInfo[this.propName]=t+e.data.length}i.prototype.processChunk.call(this,e)},t.exports=s},{"../utils":32,"./GenericWorker":28}],27:[function(e,t,r){"use strict";var n=e("../utils"),i=e("./GenericWorker");function s(e){i.call(this,"DataWorker");var t=this;this.dataIsReady=!1,this.index=0,this.max=0,this.data=null,this.type="",this._tickScheduled=!1,e.then(function(e){t.dataIsReady=!0,t.data=e,t.max=e&&e.length||0,t.type=n.getTypeOf(e),t.isPaused||t._tickAndRepeat()},function(e){t.error(e)})}n.inherits(s,i),s.prototype.cleanUp=function(){i.prototype.cleanUp.call(this),this.data=null},s.prototype.resume=function(){return!!i.prototype.resume.call(this)&&(!this._tickScheduled&&this.dataIsReady&&(this._tickScheduled=!0,n.delay(this._tickAndRepeat,[],this)),!0)},s.prototype._tickAndRepeat=function(){this._tickScheduled=!1,this.isPaused||this.isFinished||(this._tick(),this.isFinished||(n.delay(this._tickAndRepeat,[],this),this._tickScheduled=!0))},s.prototype._tick=function(){if(this.isPaused||this.isFinished)return!1;var e=null,t=Math.min(this.max,this.index+16384);if(this.index>=this.max)return this.end();switch(this.type){case"string":e=this.data.substring(this.index,t);break;case"uint8array":e=this.data.subarray(this.index,t);break;case"array":case"nodebuffer":e=this.data.slice(this.index,t)}return this.index=t,this.push({data:e,meta:{percent:this.max?this.index/this.max*100:0}})},t.exports=s},{"../utils":32,"./GenericWorker":28}],28:[function(e,t,r){"use strict";function n(e){this.name=e||"default",this.streamInfo={},this.generatedError=null,this.extraStreamInfo={},this.isPaused=!0,this.isFinished=!1,this.isLocked=!1,this._listeners={data:[],end:[],error:[]},this.previous=null}n.prototype={push:function(e){this.emit("data",e)},end:function(){if(this.isFinished)return!1;this.flush();try{this.emit("end"),this.cleanUp(),this.isFinished=!0}catch(e){this.emit("error",e)}return!0},error:function(e){return!this.isFinished&&(this.isPaused?this.generatedError=e:(this.isFinished=!0,this.emit("error",e),this.previous&&this.previous.error(e),this.cleanUp()),!0)},on:function(e,t){return this._listeners[e].push(t),this},cleanUp:function(){this.streamInfo=this.generatedError=this.extraStreamInfo=null,this._listeners=[]},emit:function(e,t){if(this._listeners[e])for(var r=0;r<this._listeners[e].length;r++)this._listeners[e][r].call(this,t)},pipe:function(e){return e.registerPrevious(this)},registerPrevious:function(e){if(this.isLocked)throw new Error("The stream '"+this+"' has already been used.");this.streamInfo=e.streamInfo,this.mergeStreamInfo(),this.previous=e;var t=this;return e.on("data",function(e){t.processChunk(e)}),e.on("end",function(){t.end()}),e.on("error",function(e){t.error(e)}),this},pause:function(){return!this.isPaused&&!this.isFinished&&(this.isPaused=!0,this.previous&&this.previous.pause(),!0)},resume:function(){if(!this.isPaused||this.isFinished)return!1;var e=this.isPaused=!1;return this.generatedError&&(this.error(this.generatedError),e=!0),this.previous&&this.previous.resume(),!e},flush:function(){},processChunk:function(e){this.push(e)},withStreamInfo:function(e,t){return this.extraStreamInfo[e]=t,this.mergeStreamInfo(),this},mergeStreamInfo:function(){for(var e in this.extraStreamInfo)Object.prototype.hasOwnProperty.call(this.extraStreamInfo,e)&&(this.streamInfo[e]=this.extraStreamInfo[e])},lock:function(){if(this.isLocked)throw new Error("The stream '"+this+"' has already been used.");this.isLocked=!0,this.previous&&this.previous.lock()},toString:function(){var e="Worker "+this.name;return this.previous?this.previous+" -> "+e:e}},t.exports=n},{}],29:[function(e,t,r){"use strict";var h=e("../utils"),i=e("./ConvertWorker"),s=e("./GenericWorker"),u=e("../base64"),n=e("../support"),a=e("../external"),o=null;if(n.nodestream)try{o=e("../nodejs/NodejsStreamOutputAdapter")}catch(e){}function l(e,o){return new a.Promise(function(t,r){var n=[],i=e._internalType,s=e._outputType,a=e._mimeType;e.on("data",function(e,t){n.push(e),o&&o(t)}).on("error",function(e){n=[],r(e)}).on("end",function(){try{var e=function(e,t,r){switch(e){case"blob":return h.newBlob(h.transformTo("arraybuffer",t),r);case"base64":return u.encode(t);default:return h.transformTo(e,t)}}(s,function(e,t){var r,n=0,i=null,s=0;for(r=0;r<t.length;r++)s+=t[r].length;switch(e){case"string":return t.join("");case"array":return Array.prototype.concat.apply([],t);case"uint8array":for(i=new Uint8Array(s),r=0;r<t.length;r++)i.set(t[r],n),n+=t[r].length;return i;case"nodebuffer":return Buffer.concat(t);default:throw new Error("concat : unsupported type '"+e+"'")}}(i,n),a);t(e)}catch(e){r(e)}n=[]}).resume()})}function f(e,t,r){var n=t;switch(t){case"blob":case"arraybuffer":n="uint8array";break;case"base64":n="string"}try{this._internalType=n,this._outputType=t,this._mimeType=r,h.checkSupport(n),this._worker=e.pipe(new i(n)),e.lock()}catch(e){this._worker=new s("error"),this._worker.error(e)}}f.prototype={accumulate:function(e){return l(this,e)},on:function(e,t){var r=this;return"data"===e?this._worker.on(e,function(e){t.call(r,e.data,e.meta)}):this._worker.on(e,function(){h.delay(t,arguments,r)}),this},resume:function(){return h.delay(this._worker.resume,[],this._worker),this},pause:function(){return this._worker.pause(),this},toNodejsStream:function(e){if(h.checkSupport("nodestream"),"nodebuffer"!==this._outputType)throw new Error(this._outputType+" is not supported by this method");return new o(this,{objectMode:"nodebuffer"!==this._outputType},e)}},t.exports=f},{"../base64":1,"../external":6,"../nodejs/NodejsStreamOutputAdapter":13,"../support":30,"../utils":32,"./ConvertWorker":24,"./GenericWorker":28}],30:[function(e,t,r){"use strict";if(r.base64=!0,r.array=!0,r.string=!0,r.arraybuffer="undefined"!=typeof ArrayBuffer&&"undefined"!=typeof Uint8Array,r.nodebuffer="undefined"!=typeof Buffer,r.uint8array="undefined"!=typeof Uint8Array,"undefined"==typeof ArrayBuffer)r.blob=!1;else{var n=new ArrayBuffer(0);try{r.blob=0===new Blob([n],{type:"application/zip"}).size}catch(e){try{var i=new(self.BlobBuilder||self.WebKitBlobBuilder||self.MozBlobBuilder||self.MSBlobBuilder);i.append(n),r.blob=0===i.getBlob("application/zip").size}catch(e){r.blob=!1}}}try{r.nodestream=!!e("readable-stream").Readable}catch(e){r.nodestream=!1}},{"readable-stream":16}],31:[function(e,t,s){"use strict";for(var o=e("./utils"),h=e("./support"),r=e("./nodejsUtils"),n=e("./stream/GenericWorker"),u=new Array(256),i=0;i<256;i++)u[i]=252<=i?6:248<=i?5:240<=i?4:224<=i?3:192<=i?2:1;u[254]=u[254]=1;function a(){n.call(this,"utf-8 decode"),this.leftOver=null}function l(){n.call(this,"utf-8 encode")}s.utf8encode=function(e){return h.nodebuffer?r.newBufferFrom(e,"utf-8"):function(e){var t,r,n,i,s,a=e.length,o=0;for(i=0;i<a;i++)55296==(64512&(r=e.charCodeAt(i)))&&i+1<a&&56320==(64512&(n=e.charCodeAt(i+1)))&&(r=65536+(r-55296<<10)+(n-56320),i++),o+=r<128?1:r<2048?2:r<65536?3:4;for(t=h.uint8array?new Uint8Array(o):new Array(o),i=s=0;s<o;i++)55296==(64512&(r=e.charCodeAt(i)))&&i+1<a&&56320==(64512&(n=e.charCodeAt(i+1)))&&(r=65536+(r-55296<<10)+(n-56320),i++),r<128?t[s++]=r:(r<2048?t[s++]=192|r>>>6:(r<65536?t[s++]=224|r>>>12:(t[s++]=240|r>>>18,t[s++]=128|r>>>12&63),t[s++]=128|r>>>6&63),t[s++]=128|63&r);return t}(e)},s.utf8decode=function(e){return h.nodebuffer?o.transformTo("nodebuffer",e).toString("utf-8"):function(e){var t,r,n,i,s=e.length,a=new Array(2*s);for(t=r=0;t<s;)if((n=e[t++])<128)a[r++]=n;else if(4<(i=u[n]))a[r++]=65533,t+=i-1;else{for(n&=2===i?31:3===i?15:7;1<i&&t<s;)n=n<<6|63&e[t++],i--;1<i?a[r++]=65533:n<65536?a[r++]=n:(n-=65536,a[r++]=55296|n>>10&1023,a[r++]=56320|1023&n)}return a.length!==r&&(a.subarray?a=a.subarray(0,r):a.length=r),o.applyFromCharCode(a)}(e=o.transformTo(h.uint8array?"uint8array":"array",e))},o.inherits(a,n),a.prototype.processChunk=function(e){var t=o.transformTo(h.uint8array?"uint8array":"array",e.data);if(this.leftOver&&this.leftOver.length){if(h.uint8array){var r=t;(t=new Uint8Array(r.length+this.leftOver.length)).set(this.leftOver,0),t.set(r,this.leftOver.length)}else t=this.leftOver.concat(t);this.leftOver=null}var n=function(e,t){var r;for((t=t||e.length)>e.length&&(t=e.length),r=t-1;0<=r&&128==(192&e[r]);)r--;return r<0?t:0===r?t:r+u[e[r]]>t?r:t}(t),i=t;n!==t.length&&(h.uint8array?(i=t.subarray(0,n),this.leftOver=t.subarray(n,t.length)):(i=t.slice(0,n),this.leftOver=t.slice(n,t.length))),this.push({data:s.utf8decode(i),meta:e.meta})},a.prototype.flush=function(){this.leftOver&&this.leftOver.length&&(this.push({data:s.utf8decode(this.leftOver),meta:{}}),this.leftOver=null)},s.Utf8DecodeWorker=a,o.inherits(l,n),l.prototype.processChunk=function(e){this.push({data:s.utf8encode(e.data),meta:e.meta})},s.Utf8EncodeWorker=l},{"./nodejsUtils":14,"./stream/GenericWorker":28,"./support":30,"./utils":32}],32:[function(e,t,a){"use strict";var o=e("./support"),h=e("./base64"),r=e("./nodejsUtils"),u=e("./external");function n(e){return e}function l(e,t){for(var r=0;r<e.length;++r)t[r]=255&e.charCodeAt(r);return t}e("setimmediate"),a.newBlob=function(t,r){a.checkSupport("blob");try{return new Blob([t],{type:r})}catch(e){try{var n=new(self.BlobBuilder||self.WebKitBlobBuilder||self.MozBlobBuilder||self.MSBlobBuilder);return n.append(t),n.getBlob(r)}catch(e){throw new Error("Bug : can't construct the Blob.")}}};var i={stringifyByChunk:function(e,t,r){var n=[],i=0,s=e.length;if(s<=r)return String.fromCharCode.apply(null,e);for(;i<s;)"array"===t||"nodebuffer"===t?n.push(String.fromCharCode.apply(null,e.slice(i,Math.min(i+r,s)))):n.push(String.fromCharCode.apply(null,e.subarray(i,Math.min(i+r,s)))),i+=r;return n.join("")},stringifyByChar:function(e){for(var t="",r=0;r<e.length;r++)t+=String.fromCharCode(e[r]);return t},applyCanBeUsed:{uint8array:function(){try{return o.uint8array&&1===String.fromCharCode.apply(null,new Uint8Array(1)).length}catch(e){return!1}}(),nodebuffer:function(){try{return o.nodebuffer&&1===String.fromCharCode.apply(null,r.allocBuffer(1)).length}catch(e){return!1}}()}};function s(e){var t=65536,r=a.getTypeOf(e),n=!0;if("uint8array"===r?n=i.applyCanBeUsed.uint8array:"nodebuffer"===r&&(n=i.applyCanBeUsed.nodebuffer),n)for(;1<t;)try{return i.stringifyByChunk(e,r,t)}catch(e){t=Math.floor(t/2)}return i.stringifyByChar(e)}function f(e,t){for(var r=0;r<e.length;r++)t[r]=e[r];return t}a.applyFromCharCode=s;var c={};c.string={string:n,array:function(e){return l(e,new Array(e.length))},arraybuffer:function(e){return c.string.uint8array(e).buffer},uint8array:function(e){return l(e,new Uint8Array(e.length))},nodebuffer:function(e){return l(e,r.allocBuffer(e.length))}},c.array={string:s,array:n,arraybuffer:function(e){return new Uint8Array(e).buffer},uint8array:function(e){return new Uint8Array(e)},nodebuffer:function(e){return r.newBufferFrom(e)}},c.arraybuffer={string:function(e){return s(new Uint8Array(e))},array:function(e){return f(new Uint8Array(e),new Array(e.byteLength))},arraybuffer:n,uint8array:function(e){return new Uint8Array(e)},nodebuffer:function(e){return r.newBufferFrom(new Uint8Array(e))}},c.uint8array={string:s,array:function(e){return f(e,new Array(e.length))},arraybuffer:function(e){return e.buffer},uint8array:n,nodebuffer:function(e){return r.newBufferFrom(e)}},c.nodebuffer={string:s,array:function(e){return f(e,new Array(e.length))},arraybuffer:function(e){return c.nodebuffer.uint8array(e).buffer},uint8array:function(e){return f(e,new Uint8Array(e.length))},nodebuffer:n},a.transformTo=function(e,t){if(t=t||"",!e)return t;a.checkSupport(e);var r=a.getTypeOf(t);return c[r][e](t)},a.resolve=function(e){for(var t=e.split("/"),r=[],n=0;n<t.length;n++){var i=t[n];"."===i||""===i&&0!==n&&n!==t.length-1||(".."===i?r.pop():r.push(i))}return r.join("/")},a.getTypeOf=function(e){if("string"==typeof e)return"string";var t=Object.prototype.toString.call(e);return"[object Array]"===t?"array":o.nodebuffer&&r.isBuffer(e)?"nodebuffer":o.uint8array&&"[object Uint8Array]"===t?"uint8array":o.arraybuffer&&"[object ArrayBuffer]"===t?"arraybuffer":void 0},a.checkSupport=function(e){if(!o[e.toLowerCase()])throw new Error(e+" is not supported by this platform")},a.MAX_VALUE_16BITS=65535,a.MAX_VALUE_32BITS=-1,a.pretty=function(e){var t,r,n="";for(r=0;r<(e||"").length;r++)n+="\\x"+((t=e.charCodeAt(r))<16?"0":"")+t.toString(16).toUpperCase();return n},a.delay=function(e,t,r){setImmediate(function(){e.apply(r||null,t||[])})},a.inherits=function(e,t){function r(){}r.prototype=t.prototype,e.prototype=new r},a.extend=function(){var e,t,r={};for(e=0;e<arguments.length;e++)for(t in arguments[e])Object.prototype.hasOwnProperty.call(arguments[e],t)&&void 0===r[t]&&(r[t]=arguments[e][t]);return r},a.prepareContent=function(r,e,n,i,s){return u.Promise.resolve(e).then(function(n){return o.blob&&(n instanceof Blob||-1!==["[object File]","[object Blob]"].indexOf(Object.prototype.toString.call(n)))?void 0!==Blob.prototype.arrayBuffer?n.arrayBuffer():"undefined"!=typeof FileReader?new u.Promise(function(t,r){var e=new FileReader;e.onload=function(e){t(e.target.result)},e.onerror=function(e){r(e.target.error)},e.readAsArrayBuffer(n)}):u.Promise.reject(new Error(r+" is a Blob, but we have no way of reading it.")):n}).then(function(e){var t=a.getTypeOf(e);return t?("arraybuffer"===t?e=a.transformTo("uint8array",e):"string"===t&&(s?e=h.decode(e):n&&!0!==i&&(e=function(e){return l(e,o.uint8array?new Uint8Array(e.length):new Array(e.length))}(e))),e):u.Promise.reject(new Error("Can't read the data of '"+r+"'. Is it in a supported JavaScript type (String, Blob, ArrayBuffer, etc) ?"))})}},{"./base64":1,"./external":6,"./nodejsUtils":14,"./support":30,setimmediate:54}],33:[function(e,t,r){"use strict";var n=e("./reader/readerFor"),i=e("./utils"),s=e("./signature"),a=e("./zipEntry"),o=e("./support");function h(e){this.files=[],this.loadOptions=e}h.prototype={checkSignature:function(e){if(!this.reader.readAndCheckSignature(e)){this.reader.index-=4;var t=this.reader.readString(4);throw new Error("Corrupted zip or bug: unexpected signature ("+i.pretty(t)+", expected "+i.pretty(e)+")")}},isSignature:function(e,t){var r=this.reader.index;this.reader.setIndex(e);var n=this.reader.readString(4)===t;return this.reader.setIndex(r),n},readBlockEndOfCentral:function(){this.diskNumber=this.reader.readInt(2),this.diskWithCentralDirStart=this.reader.readInt(2),this.centralDirRecordsOnThisDisk=this.reader.readInt(2),this.centralDirRecords=this.reader.readInt(2),this.centralDirSize=this.reader.readInt(4),this.centralDirOffset=this.reader.readInt(4),this.zipCommentLength=this.reader.readInt(2);var e=this.reader.readData(this.zipCommentLength),t=o.uint8array?"uint8array":"array",r=i.transformTo(t,e);this.zipComment=this.loadOptions.decodeFileName(r)},readBlockZip64EndOfCentral:function(){this.zip64EndOfCentralSize=this.reader.readInt(8),this.reader.skip(4),this.diskNumber=this.reader.readInt(4),this.diskWithCentralDirStart=this.reader.readInt(4),this.centralDirRecordsOnThisDisk=this.reader.readInt(8),this.centralDirRecords=this.reader.readInt(8),this.centralDirSize=this.reader.readInt(8),this.centralDirOffset=this.reader.readInt(8),this.zip64ExtensibleData={};for(var e,t,r,n=this.zip64EndOfCentralSize-44;0<n;)e=this.reader.readInt(2),t=this.reader.readInt(4),r=this.reader.readData(t),this.zip64ExtensibleData[e]={id:e,length:t,value:r}},readBlockZip64EndOfCentralLocator:function(){if(this.diskWithZip64CentralDirStart=this.reader.readInt(4),this.relativeOffsetEndOfZip64CentralDir=this.reader.readInt(8),this.disksCount=this.reader.readInt(4),1<this.disksCount)throw new Error("Multi-volumes zip are not supported")},readLocalFiles:function(){var e,t;for(e=0;e<this.files.length;e++)t=this.files[e],this.reader.setIndex(t.localHeaderOffset),this.checkSignature(s.LOCAL_FILE_HEADER),t.readLocalPart(this.reader),t.handleUTF8(),t.processAttributes()},readCentralDir:function(){var e;for(this.reader.setIndex(this.centralDirOffset);this.reader.readAndCheckSignature(s.CENTRAL_FILE_HEADER);)(e=new a({zip64:this.zip64},this.loadOptions)).readCentralPart(this.reader),this.files.push(e);if(this.centralDirRecords!==this.files.length&&0!==this.centralDirRecords&&0===this.files.length)throw new Error("Corrupted zip or bug: expected "+this.centralDirRecords+" records in central dir, got "+this.files.length)},readEndOfCentral:function(){var e=this.reader.lastIndexOfSignature(s.CENTRAL_DIRECTORY_END);if(e<0)throw!this.isSignature(0,s.LOCAL_FILE_HEADER)?new Error("Can't find end of central directory : is this a zip file ? If it is, see https://stuk.github.io/jszip/documentation/howto/read_zip.html"):new Error("Corrupted zip: can't find end of central directory");this.reader.setIndex(e);var t=e;if(this.checkSignature(s.CENTRAL_DIRECTORY_END),this.readBlockEndOfCentral(),this.diskNumber===i.MAX_VALUE_16BITS||this.diskWithCentralDirStart===i.MAX_VALUE_16BITS||this.centralDirRecordsOnThisDisk===i.MAX_VALUE_16BITS||this.centralDirRecords===i.MAX_VALUE_16BITS||this.centralDirSize===i.MAX_VALUE_32BITS||this.centralDirOffset===i.MAX_VALUE_32BITS){if(this.zip64=!0,(e=this.reader.lastIndexOfSignature(s.ZIP64_CENTRAL_DIRECTORY_LOCATOR))<0)throw new Error("Corrupted zip: can't find the ZIP64 end of central directory locator");if(this.reader.setIndex(e),this.checkSignature(s.ZIP64_CENTRAL_DIRECTORY_LOCATOR),this.readBlockZip64EndOfCentralLocator(),!this.isSignature(this.relativeOffsetEndOfZip64CentralDir,s.ZIP64_CENTRAL_DIRECTORY_END)&&(this.relativeOffsetEndOfZip64CentralDir=this.reader.lastIndexOfSignature(s.ZIP64_CENTRAL_DIRECTORY_END),this.relativeOffsetEndOfZip64CentralDir<0))throw new Error("Corrupted zip: can't find the ZIP64 end of central directory");this.reader.setIndex(this.relativeOffsetEndOfZip64CentralDir),this.checkSignature(s.ZIP64_CENTRAL_DIRECTORY_END),this.readBlockZip64EndOfCentral()}var r=this.centralDirOffset+this.centralDirSize;this.zip64&&(r+=20,r+=12+this.zip64EndOfCentralSize);var n=t-r;if(0<n)this.isSignature(t,s.CENTRAL_FILE_HEADER)||(this.reader.zero=n);else if(n<0)throw new Error("Corrupted zip: missing "+Math.abs(n)+" bytes.")},prepareReader:function(e){this.reader=n(e)},load:function(e){this.prepareReader(e),this.readEndOfCentral(),this.readCentralDir(),this.readLocalFiles()}},t.exports=h},{"./reader/readerFor":22,"./signature":23,"./support":30,"./utils":32,"./zipEntry":34}],34:[function(e,t,r){"use strict";var n=e("./reader/readerFor"),s=e("./utils"),i=e("./compressedObject"),a=e("./crc32"),o=e("./utf8"),h=e("./compressions"),u=e("./support");function l(e,t){this.options=e,this.loadOptions=t}l.prototype={isEncrypted:function(){return 1==(1&this.bitFlag)},useUTF8:function(){return 2048==(2048&this.bitFlag)},readLocalPart:function(e){var t,r;if(e.skip(22),this.fileNameLength=e.readInt(2),r=e.readInt(2),this.fileName=e.readData(this.fileNameLength),e.skip(r),-1===this.compressedSize||-1===this.uncompressedSize)throw new Error("Bug or corrupted zip : didn't get enough information from the central directory (compressedSize === -1 || uncompressedSize === -1)");if(null===(t=function(e){for(var t in h)if(Object.prototype.hasOwnProperty.call(h,t)&&h[t].magic===e)return h[t];return null}(this.compressionMethod)))throw new Error("Corrupted zip : compression "+s.pretty(this.compressionMethod)+" unknown (inner file : "+s.transformTo("string",this.fileName)+")");this.decompressed=new i(this.compressedSize,this.uncompressedSize,this.crc32,t,e.readData(this.compressedSize))},readCentralPart:function(e){this.versionMadeBy=e.readInt(2),e.skip(2),this.bitFlag=e.readInt(2),this.compressionMethod=e.readString(2),this.date=e.readDate(),this.crc32=e.readInt(4),this.compressedSize=e.readInt(4),this.uncompressedSize=e.readInt(4);var t=e.readInt(2);if(this.extraFieldsLength=e.readInt(2),this.fileCommentLength=e.readInt(2),this.diskNumberStart=e.readInt(2),this.internalFileAttributes=e.readInt(2),this.externalFileAttributes=e.readInt(4),this.localHeaderOffset=e.readInt(4),this.isEncrypted())throw new Error("Encrypted zip are not supported");e.skip(t),this.readExtraFields(e),this.parseZIP64ExtraField(e),this.fileComment=e.readData(this.fileCommentLength)},processAttributes:function(){this.unixPermissions=null,this.dosPermissions=null;var e=this.versionMadeBy>>8;this.dir=!!(16&this.externalFileAttributes),0==e&&(this.dosPermissions=63&this.externalFileAttributes),3==e&&(this.unixPermissions=this.externalFileAttributes>>16&65535),this.dir||"/"!==this.fileNameStr.slice(-1)||(this.dir=!0)},parseZIP64ExtraField:function(){if(this.extraFields[1]){var e=n(this.extraFields[1].value);this.uncompressedSize===s.MAX_VALUE_32BITS&&(this.uncompressedSize=e.readInt(8)),this.compressedSize===s.MAX_VALUE_32BITS&&(this.compressedSize=e.readInt(8)),this.localHeaderOffset===s.MAX_VALUE_32BITS&&(this.localHeaderOffset=e.readInt(8)),this.diskNumberStart===s.MAX_VALUE_32BITS&&(this.diskNumberStart=e.readInt(4))}},readExtraFields:function(e){var t,r,n,i=e.index+this.extraFieldsLength;for(this.extraFields||(this.extraFields={});e.index+4<i;)t=e.readInt(2),r=e.readInt(2),n=e.readData(r),this.extraFields[t]={id:t,length:r,value:n};e.setIndex(i)},handleUTF8:function(){var e=u.uint8array?"uint8array":"array";if(this.useUTF8())this.fileNameStr=o.utf8decode(this.fileName),this.fileCommentStr=o.utf8decode(this.fileComment);else{var t=this.findExtraFieldUnicodePath();if(null!==t)this.fileNameStr=t;else{var r=s.transformTo(e,this.fileName);this.fileNameStr=this.loadOptions.decodeFileName(r)}var n=this.findExtraFieldUnicodeComment();if(null!==n)this.fileCommentStr=n;else{var i=s.transformTo(e,this.fileComment);this.fileCommentStr=this.loadOptions.decodeFileName(i)}}},findExtraFieldUnicodePath:function(){var e=this.extraFields[28789];if(e){var t=n(e.value);return 1!==t.readInt(1)?null:a(this.fileName)!==t.readInt(4)?null:o.utf8decode(t.readData(e.length-5))}return null},findExtraFieldUnicodeComment:function(){var e=this.extraFields[25461];if(e){var t=n(e.value);return 1!==t.readInt(1)?null:a(this.fileComment)!==t.readInt(4)?null:o.utf8decode(t.readData(e.length-5))}return null}},t.exports=l},{"./compressedObject":2,"./compressions":3,"./crc32":4,"./reader/readerFor":22,"./support":30,"./utf8":31,"./utils":32}],35:[function(e,t,r){"use strict";function n(e,t,r){this.name=e,this.dir=r.dir,this.date=r.date,this.comment=r.comment,this.unixPermissions=r.unixPermissions,this.dosPermissions=r.dosPermissions,this._data=t,this._dataBinary=r.binary,this.options={compression:r.compression,compressionOptions:r.compressionOptions}}var s=e("./stream/StreamHelper"),i=e("./stream/DataWorker"),a=e("./utf8"),o=e("./compressedObject"),h=e("./stream/GenericWorker");n.prototype={internalStream:function(e){var t=null,r="string";try{if(!e)throw new Error("No output type specified.");var n="string"===(r=e.toLowerCase())||"text"===r;"binarystring"!==r&&"text"!==r||(r="string"),t=this._decompressWorker();var i=!this._dataBinary;i&&!n&&(t=t.pipe(new a.Utf8EncodeWorker)),!i&&n&&(t=t.pipe(new a.Utf8DecodeWorker))}catch(e){(t=new h("error")).error(e)}return new s(t,r,"")},async:function(e,t){return this.internalStream(e).accumulate(t)},nodeStream:function(e,t){return this.internalStream(e||"nodebuffer").toNodejsStream(t)},_compressWorker:function(e,t){if(this._data instanceof o&&this._data.compression.magic===e.magic)return this._data.getCompressedWorker();var r=this._decompressWorker();return this._dataBinary||(r=r.pipe(new a.Utf8EncodeWorker)),o.createWorkerFrom(r,e,t)},_decompressWorker:function(){return this._data instanceof o?this._data.getContentWorker():this._data instanceof h?this._data:new i(this._data)}};for(var u=["asText","asBinary","asNodeBuffer","asUint8Array","asArrayBuffer"],l=function(){throw new Error("This method has been removed in JSZip 3.0, please check the upgrade guide.")},f=0;f<u.length;f++)n.prototype[u[f]]=l;t.exports=n},{"./compressedObject":2,"./stream/DataWorker":27,"./stream/GenericWorker":28,"./stream/StreamHelper":29,"./utf8":31}],36:[function(e,l,t){(function(t){"use strict";var r,n,e=t.MutationObserver||t.WebKitMutationObserver;if(e){var i=0,s=new e(u),a=t.document.createTextNode("");s.observe(a,{characterData:!0}),r=function(){a.data=i=++i%2}}else if(t.setImmediate||void 0===t.MessageChannel)r="document"in t&&"onreadystatechange"in t.document.createElement("script")?function(){var e=t.document.createElement("script");e.onreadystatechange=function(){u(),e.onreadystatechange=null,e.parentNode.removeChild(e),e=null},t.document.documentElement.appendChild(e)}:function(){setTimeout(u,0)};else{var o=new t.MessageChannel;o.port1.onmessage=u,r=function(){o.port2.postMessage(0)}}var h=[];function u(){var e,t;n=!0;for(var r=h.length;r;){for(t=h,h=[],e=-1;++e<r;)t[e]();r=h.length}n=!1}l.exports=function(e){1!==h.push(e)||n||r()}}).call(this,"undefined"!=typeof global?global:"undefined"!=typeof self?self:"undefined"!=typeof window?window:{})},{}],37:[function(e,t,r){"use strict";var i=e("immediate");function u(){}var l={},s=["REJECTED"],a=["FULFILLED"],n=["PENDING"];function o(e){if("function"!=typeof e)throw new TypeError("resolver must be a function");this.state=n,this.queue=[],this.outcome=void 0,e!==u&&d(this,e)}function h(e,t,r){this.promise=e,"function"==typeof t&&(this.onFulfilled=t,this.callFulfilled=this.otherCallFulfilled),"function"==typeof r&&(this.onRejected=r,this.callRejected=this.otherCallRejected)}function f(t,r,n){i(function(){var e;try{e=r(n)}catch(e){return l.reject(t,e)}e===t?l.reject(t,new TypeError("Cannot resolve promise with itself")):l.resolve(t,e)})}function c(e){var t=e&&e.then;if(e&&("object"==typeof e||"function"==typeof e)&&"function"==typeof t)return function(){t.apply(e,arguments)}}function d(t,e){var r=!1;function n(e){r||(r=!0,l.reject(t,e))}function i(e){r||(r=!0,l.resolve(t,e))}var s=p(function(){e(i,n)});"error"===s.status&&n(s.value)}function p(e,t){var r={};try{r.value=e(t),r.status="success"}catch(e){r.status="error",r.value=e}return r}(t.exports=o).prototype.finally=function(t){if("function"!=typeof t)return this;var r=this.constructor;return this.then(function(e){return r.resolve(t()).then(function(){return e})},function(e){return r.resolve(t()).then(function(){throw e})})},o.prototype.catch=function(e){return this.then(null,e)},o.prototype.then=function(e,t){if("function"!=typeof e&&this.state===a||"function"!=typeof t&&this.state===s)return this;var r=new this.constructor(u);this.state!==n?f(r,this.state===a?e:t,this.outcome):this.queue.push(new h(r,e,t));return r},h.prototype.callFulfilled=function(e){l.resolve(this.promise,e)},h.prototype.otherCallFulfilled=function(e){f(this.promise,this.onFulfilled,e)},h.prototype.callRejected=function(e){l.reject(this.promise,e)},h.prototype.otherCallRejected=function(e){f(this.promise,this.onRejected,e)},l.resolve=function(e,t){var r=p(c,t);if("error"===r.status)return l.reject(e,r.value);var n=r.value;if(n)d(e,n);else{e.state=a,e.outcome=t;for(var i=-1,s=e.queue.length;++i<s;)e.queue[i].callFulfilled(t)}return e},l.reject=function(e,t){e.state=s,e.outcome=t;for(var r=-1,n=e.queue.length;++r<n;)e.queue[r].callRejected(t);return e},o.resolve=function(e){if(e instanceof this)return e;return l.resolve(new this(u),e)},o.reject=function(e){var t=new this(u);return l.reject(t,e)},o.all=function(e){var r=this;if("[object Array]"!==Object.prototype.toString.call(e))return this.reject(new TypeError("must be an array"));var n=e.length,i=!1;if(!n)return this.resolve([]);var s=new Array(n),a=0,t=-1,o=new this(u);for(;++t<n;)h(e[t],t);return o;function h(e,t){r.resolve(e).then(function(e){s[t]=e,++a!==n||i||(i=!0,l.resolve(o,s))},function(e){i||(i=!0,l.reject(o,e))})}},o.race=function(e){var t=this;if("[object Array]"!==Object.prototype.toString.call(e))return this.reject(new TypeError("must be an array"));var r=e.length,n=!1;if(!r)return this.resolve([]);var i=-1,s=new this(u);for(;++i<r;)a=e[i],t.resolve(a).then(function(e){n||(n=!0,l.resolve(s,e))},function(e){n||(n=!0,l.reject(s,e))});var a;return s}},{immediate:36}],38:[function(e,t,r){"use strict";var n={};(0,e("./lib/utils/common").assign)(n,e("./lib/deflate"),e("./lib/inflate"),e("./lib/zlib/constants")),t.exports=n},{"./lib/deflate":39,"./lib/inflate":40,"./lib/utils/common":41,"./lib/zlib/constants":44}],39:[function(e,t,r){"use strict";var a=e("./zlib/deflate"),o=e("./utils/common"),h=e("./utils/strings"),i=e("./zlib/messages"),s=e("./zlib/zstream"),u=Object.prototype.toString,l=0,f=-1,c=0,d=8;function p(e){if(!(this instanceof p))return new p(e);this.options=o.assign({level:f,method:d,chunkSize:16384,windowBits:15,memLevel:8,strategy:c,to:""},e||{});var t=this.options;t.raw&&0<t.windowBits?t.windowBits=-t.windowBits:t.gzip&&0<t.windowBits&&t.windowBits<16&&(t.windowBits+=16),this.err=0,this.msg="",this.ended=!1,this.chunks=[],this.strm=new s,this.strm.avail_out=0;var r=a.deflateInit2(this.strm,t.level,t.method,t.windowBits,t.memLevel,t.strategy);if(r!==l)throw new Error(i[r]);if(t.header&&a.deflateSetHeader(this.strm,t.header),t.dictionary){var n;if(n="string"==typeof t.dictionary?h.string2buf(t.dictionary):"[object ArrayBuffer]"===u.call(t.dictionary)?new Uint8Array(t.dictionary):t.dictionary,(r=a.deflateSetDictionary(this.strm,n))!==l)throw new Error(i[r]);this._dict_set=!0}}function n(e,t){var r=new p(t);if(r.push(e,!0),r.err)throw r.msg||i[r.err];return r.result}p.prototype.push=function(e,t){var r,n,i=this.strm,s=this.options.chunkSize;if(this.ended)return!1;n=t===~~t?t:!0===t?4:0,"string"==typeof e?i.input=h.string2buf(e):"[object ArrayBuffer]"===u.call(e)?i.input=new Uint8Array(e):i.input=e,i.next_in=0,i.avail_in=i.input.length;do{if(0===i.avail_out&&(i.output=new o.Buf8(s),i.next_out=0,i.avail_out=s),1!==(r=a.deflate(i,n))&&r!==l)return this.onEnd(r),!(this.ended=!0);0!==i.avail_out&&(0!==i.avail_in||4!==n&&2!==n)||("string"===this.options.to?this.onData(h.buf2binstring(o.shrinkBuf(i.output,i.next_out))):this.onData(o.shrinkBuf(i.output,i.next_out)))}while((0<i.avail_in||0===i.avail_out)&&1!==r);return 4===n?(r=a.deflateEnd(this.strm),this.onEnd(r),this.ended=!0,r===l):2!==n||(this.onEnd(l),!(i.avail_out=0))},p.prototype.onData=function(e){this.chunks.push(e)},p.prototype.onEnd=function(e){e===l&&("string"===this.options.to?this.result=this.chunks.join(""):this.result=o.flattenChunks(this.chunks)),this.chunks=[],this.err=e,this.msg=this.strm.msg},r.Deflate=p,r.deflate=n,r.deflateRaw=function(e,t){return(t=t||{}).raw=!0,n(e,t)},r.gzip=function(e,t){return(t=t||{}).gzip=!0,n(e,t)}},{"./utils/common":41,"./utils/strings":42,"./zlib/deflate":46,"./zlib/messages":51,"./zlib/zstream":53}],40:[function(e,t,r){"use strict";var c=e("./zlib/inflate"),d=e("./utils/common"),p=e("./utils/strings"),m=e("./zlib/constants"),n=e("./zlib/messages"),i=e("./zlib/zstream"),s=e("./zlib/gzheader"),_=Object.prototype.toString;function a(e){if(!(this instanceof a))return new a(e);this.options=d.assign({chunkSize:16384,windowBits:0,to:""},e||{});var t=this.options;t.raw&&0<=t.windowBits&&t.windowBits<16&&(t.windowBits=-t.windowBits,0===t.windowBits&&(t.windowBits=-15)),!(0<=t.windowBits&&t.windowBits<16)||e&&e.windowBits||(t.windowBits+=32),15<t.windowBits&&t.windowBits<48&&0==(15&t.windowBits)&&(t.windowBits|=15),this.err=0,this.msg="",this.ended=!1,this.chunks=[],this.strm=new i,this.strm.avail_out=0;var r=c.inflateInit2(this.strm,t.windowBits);if(r!==m.Z_OK)throw new Error(n[r]);this.header=new s,c.inflateGetHeader(this.strm,this.header)}function o(e,t){var r=new a(t);if(r.push(e,!0),r.err)throw r.msg||n[r.err];return r.result}a.prototype.push=function(e,t){var r,n,i,s,a,o,h=this.strm,u=this.options.chunkSize,l=this.options.dictionary,f=!1;if(this.ended)return!1;n=t===~~t?t:!0===t?m.Z_FINISH:m.Z_NO_FLUSH,"string"==typeof e?h.input=p.binstring2buf(e):"[object ArrayBuffer]"===_.call(e)?h.input=new Uint8Array(e):h.input=e,h.next_in=0,h.avail_in=h.input.length;do{if(0===h.avail_out&&(h.output=new d.Buf8(u),h.next_out=0,h.avail_out=u),(r=c.inflate(h,m.Z_NO_FLUSH))===m.Z_NEED_DICT&&l&&(o="string"==typeof l?p.string2buf(l):"[object ArrayBuffer]"===_.call(l)?new Uint8Array(l):l,r=c.inflateSetDictionary(this.strm,o)),r===m.Z_BUF_ERROR&&!0===f&&(r=m.Z_OK,f=!1),r!==m.Z_STREAM_END&&r!==m.Z_OK)return this.onEnd(r),!(this.ended=!0);h.next_out&&(0!==h.avail_out&&r!==m.Z_STREAM_END&&(0!==h.avail_in||n!==m.Z_FINISH&&n!==m.Z_SYNC_FLUSH)||("string"===this.options.to?(i=p.utf8border(h.output,h.next_out),s=h.next_out-i,a=p.buf2string(h.output,i),h.next_out=s,h.avail_out=u-s,s&&d.arraySet(h.output,h.output,i,s,0),this.onData(a)):this.onData(d.shrinkBuf(h.output,h.next_out)))),0===h.avail_in&&0===h.avail_out&&(f=!0)}while((0<h.avail_in||0===h.avail_out)&&r!==m.Z_STREAM_END);return r===m.Z_STREAM_END&&(n=m.Z_FINISH),n===m.Z_FINISH?(r=c.inflateEnd(this.strm),this.onEnd(r),this.ended=!0,r===m.Z_OK):n!==m.Z_SYNC_FLUSH||(this.onEnd(m.Z_OK),!(h.avail_out=0))},a.prototype.onData=function(e){this.chunks.push(e)},a.prototype.onEnd=function(e){e===m.Z_OK&&("string"===this.options.to?this.result=this.chunks.join(""):this.result=d.flattenChunks(this.chunks)),this.chunks=[],this.err=e,this.msg=this.strm.msg},r.Inflate=a,r.inflate=o,r.inflateRaw=function(e,t){return(t=t||{}).raw=!0,o(e,t)},r.ungzip=o},{"./utils/common":41,"./utils/strings":42,"./zlib/constants":44,"./zlib/gzheader":47,"./zlib/inflate":49,"./zlib/messages":51,"./zlib/zstream":53}],41:[function(e,t,r){"use strict";var n="undefined"!=typeof Uint8Array&&"undefined"!=typeof Uint16Array&&"undefined"!=typeof Int32Array;r.assign=function(e){for(var t=Array.prototype.slice.call(arguments,1);t.length;){var r=t.shift();if(r){if("object"!=typeof r)throw new TypeError(r+"must be non-object");for(var n in r)r.hasOwnProperty(n)&&(e[n]=r[n])}}return e},r.shrinkBuf=function(e,t){return e.length===t?e:e.subarray?e.subarray(0,t):(e.length=t,e)};var i={arraySet:function(e,t,r,n,i){if(t.subarray&&e.subarray)e.set(t.subarray(r,r+n),i);else for(var s=0;s<n;s++)e[i+s]=t[r+s]},flattenChunks:function(e){var t,r,n,i,s,a;for(t=n=0,r=e.length;t<r;t++)n+=e[t].length;for(a=new Uint8Array(n),t=i=0,r=e.length;t<r;t++)s=e[t],a.set(s,i),i+=s.length;return a}},s={arraySet:function(e,t,r,n,i){for(var s=0;s<n;s++)e[i+s]=t[r+s]},flattenChunks:function(e){return[].concat.apply([],e)}};r.setTyped=function(e){e?(r.Buf8=Uint8Array,r.Buf16=Uint16Array,r.Buf32=Int32Array,r.assign(r,i)):(r.Buf8=Array,r.Buf16=Array,r.Buf32=Array,r.assign(r,s))},r.setTyped(n)},{}],42:[function(e,t,r){"use strict";var h=e("./common"),i=!0,s=!0;try{String.fromCharCode.apply(null,[0])}catch(e){i=!1}try{String.fromCharCode.apply(null,new Uint8Array(1))}catch(e){s=!1}for(var u=new h.Buf8(256),n=0;n<256;n++)u[n]=252<=n?6:248<=n?5:240<=n?4:224<=n?3:192<=n?2:1;function l(e,t){if(t<65537&&(e.subarray&&s||!e.subarray&&i))return String.fromCharCode.apply(null,h.shrinkBuf(e,t));for(var r="",n=0;n<t;n++)r+=String.fromCharCode(e[n]);return r}u[254]=u[254]=1,r.string2buf=function(e){var t,r,n,i,s,a=e.length,o=0;for(i=0;i<a;i++)55296==(64512&(r=e.charCodeAt(i)))&&i+1<a&&56320==(64512&(n=e.charCodeAt(i+1)))&&(r=65536+(r-55296<<10)+(n-56320),i++),o+=r<128?1:r<2048?2:r<65536?3:4;for(t=new h.Buf8(o),i=s=0;s<o;i++)55296==(64512&(r=e.charCodeAt(i)))&&i+1<a&&56320==(64512&(n=e.charCodeAt(i+1)))&&(r=65536+(r-55296<<10)+(n-56320),i++),r<128?t[s++]=r:(r<2048?t[s++]=192|r>>>6:(r<65536?t[s++]=224|r>>>12:(t[s++]=240|r>>>18,t[s++]=128|r>>>12&63),t[s++]=128|r>>>6&63),t[s++]=128|63&r);return t},r.buf2binstring=function(e){return l(e,e.length)},r.binstring2buf=function(e){for(var t=new h.Buf8(e.length),r=0,n=t.length;r<n;r++)t[r]=e.charCodeAt(r);return t},r.buf2string=function(e,t){var r,n,i,s,a=t||e.length,o=new Array(2*a);for(r=n=0;r<a;)if((i=e[r++])<128)o[n++]=i;else if(4<(s=u[i]))o[n++]=65533,r+=s-1;else{for(i&=2===s?31:3===s?15:7;1<s&&r<a;)i=i<<6|63&e[r++],s--;1<s?o[n++]=65533:i<65536?o[n++]=i:(i-=65536,o[n++]=55296|i>>10&1023,o[n++]=56320|1023&i)}return l(o,n)},r.utf8border=function(e,t){var r;for((t=t||e.length)>e.length&&(t=e.length),r=t-1;0<=r&&128==(192&e[r]);)r--;return r<0?t:0===r?t:r+u[e[r]]>t?r:t}},{"./common":41}],43:[function(e,t,r){"use strict";t.exports=function(e,t,r,n){for(var i=65535&e|0,s=e>>>16&65535|0,a=0;0!==r;){for(r-=a=2e3<r?2e3:r;s=s+(i=i+t[n++]|0)|0,--a;);i%=65521,s%=65521}return i|s<<16|0}},{}],44:[function(e,t,r){"use strict";t.exports={Z_NO_FLUSH:0,Z_PARTIAL_FLUSH:1,Z_SYNC_FLUSH:2,Z_FULL_FLUSH:3,Z_FINISH:4,Z_BLOCK:5,Z_TREES:6,Z_OK:0,Z_STREAM_END:1,Z_NEED_DICT:2,Z_ERRNO:-1,Z_STREAM_ERROR:-2,Z_DATA_ERROR:-3,Z_BUF_ERROR:-5,Z_NO_COMPRESSION:0,Z_BEST_SPEED:1,Z_BEST_COMPRESSION:9,Z_DEFAULT_COMPRESSION:-1,Z_FILTERED:1,Z_HUFFMAN_ONLY:2,Z_RLE:3,Z_FIXED:4,Z_DEFAULT_STRATEGY:0,Z_BINARY:0,Z_TEXT:1,Z_UNKNOWN:2,Z_DEFLATED:8}},{}],45:[function(e,t,r){"use strict";var o=function(){for(var e,t=[],r=0;r<256;r++){e=r;for(var n=0;n<8;n++)e=1&e?3988292384^e>>>1:e>>>1;t[r]=e}return t}();t.exports=function(e,t,r,n){var i=o,s=n+r;e^=-1;for(var a=n;a<s;a++)e=e>>>8^i[255&(e^t[a])];return-1^e}},{}],46:[function(e,t,r){"use strict";var h,c=e("../utils/common"),u=e("./trees"),d=e("./adler32"),p=e("./crc32"),n=e("./messages"),l=0,f=4,m=0,_=-2,g=-1,b=4,i=2,v=8,y=9,s=286,a=30,o=19,w=2*s+1,k=15,x=3,S=258,z=S+x+1,C=42,E=113,A=1,I=2,O=3,B=4;function R(e,t){return e.msg=n[t],t}function T(e){return(e<<1)-(4<e?9:0)}function D(e){for(var t=e.length;0<=--t;)e[t]=0}function F(e){var t=e.state,r=t.pending;r>e.avail_out&&(r=e.avail_out),0!==r&&(c.arraySet(e.output,t.pending_buf,t.pending_out,r,e.next_out),e.next_out+=r,t.pending_out+=r,e.total_out+=r,e.avail_out-=r,t.pending-=r,0===t.pending&&(t.pending_out=0))}function N(e,t){u._tr_flush_block(e,0<=e.block_start?e.block_start:-1,e.strstart-e.block_start,t),e.block_start=e.strstart,F(e.strm)}function U(e,t){e.pending_buf[e.pending++]=t}function P(e,t){e.pending_buf[e.pending++]=t>>>8&255,e.pending_buf[e.pending++]=255&t}function L(e,t){var r,n,i=e.max_chain_length,s=e.strstart,a=e.prev_length,o=e.nice_match,h=e.strstart>e.w_size-z?e.strstart-(e.w_size-z):0,u=e.window,l=e.w_mask,f=e.prev,c=e.strstart+S,d=u[s+a-1],p=u[s+a];e.prev_length>=e.good_match&&(i>>=2),o>e.lookahead&&(o=e.lookahead);do{if(u[(r=t)+a]===p&&u[r+a-1]===d&&u[r]===u[s]&&u[++r]===u[s+1]){s+=2,r++;do{}while(u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&u[++s]===u[++r]&&s<c);if(n=S-(c-s),s=c-S,a<n){if(e.match_start=t,o<=(a=n))break;d=u[s+a-1],p=u[s+a]}}}while((t=f[t&l])>h&&0!=--i);return a<=e.lookahead?a:e.lookahead}function j(e){var t,r,n,i,s,a,o,h,u,l,f=e.w_size;do{if(i=e.window_size-e.lookahead-e.strstart,e.strstart>=f+(f-z)){for(c.arraySet(e.window,e.window,f,f,0),e.match_start-=f,e.strstart-=f,e.block_start-=f,t=r=e.hash_size;n=e.head[--t],e.head[t]=f<=n?n-f:0,--r;);for(t=r=f;n=e.prev[--t],e.prev[t]=f<=n?n-f:0,--r;);i+=f}if(0===e.strm.avail_in)break;if(a=e.strm,o=e.window,h=e.strstart+e.lookahead,u=i,l=void 0,l=a.avail_in,u<l&&(l=u),r=0===l?0:(a.avail_in-=l,c.arraySet(o,a.input,a.next_in,l,h),1===a.state.wrap?a.adler=d(a.adler,o,l,h):2===a.state.wrap&&(a.adler=p(a.adler,o,l,h)),a.next_in+=l,a.total_in+=l,l),e.lookahead+=r,e.lookahead+e.insert>=x)for(s=e.strstart-e.insert,e.ins_h=e.window[s],e.ins_h=(e.ins_h<<e.hash_shift^e.window[s+1])&e.hash_mask;e.insert&&(e.ins_h=(e.ins_h<<e.hash_shift^e.window[s+x-1])&e.hash_mask,e.prev[s&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=s,s++,e.insert--,!(e.lookahead+e.insert<x)););}while(e.lookahead<z&&0!==e.strm.avail_in)}function Z(e,t){for(var r,n;;){if(e.lookahead<z){if(j(e),e.lookahead<z&&t===l)return A;if(0===e.lookahead)break}if(r=0,e.lookahead>=x&&(e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+x-1])&e.hash_mask,r=e.prev[e.strstart&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=e.strstart),0!==r&&e.strstart-r<=e.w_size-z&&(e.match_length=L(e,r)),e.match_length>=x)if(n=u._tr_tally(e,e.strstart-e.match_start,e.match_length-x),e.lookahead-=e.match_length,e.match_length<=e.max_lazy_match&&e.lookahead>=x){for(e.match_length--;e.strstart++,e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+x-1])&e.hash_mask,r=e.prev[e.strstart&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=e.strstart,0!=--e.match_length;);e.strstart++}else e.strstart+=e.match_length,e.match_length=0,e.ins_h=e.window[e.strstart],e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+1])&e.hash_mask;else n=u._tr_tally(e,0,e.window[e.strstart]),e.lookahead--,e.strstart++;if(n&&(N(e,!1),0===e.strm.avail_out))return A}return e.insert=e.strstart<x-1?e.strstart:x-1,t===f?(N(e,!0),0===e.strm.avail_out?O:B):e.last_lit&&(N(e,!1),0===e.strm.avail_out)?A:I}function W(e,t){for(var r,n,i;;){if(e.lookahead<z){if(j(e),e.lookahead<z&&t===l)return A;if(0===e.lookahead)break}if(r=0,e.lookahead>=x&&(e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+x-1])&e.hash_mask,r=e.prev[e.strstart&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=e.strstart),e.prev_length=e.match_length,e.prev_match=e.match_start,e.match_length=x-1,0!==r&&e.prev_length<e.max_lazy_match&&e.strstart-r<=e.w_size-z&&(e.match_length=L(e,r),e.match_length<=5&&(1===e.strategy||e.match_length===x&&4096<e.strstart-e.match_start)&&(e.match_length=x-1)),e.prev_length>=x&&e.match_length<=e.prev_length){for(i=e.strstart+e.lookahead-x,n=u._tr_tally(e,e.strstart-1-e.prev_match,e.prev_length-x),e.lookahead-=e.prev_length-1,e.prev_length-=2;++e.strstart<=i&&(e.ins_h=(e.ins_h<<e.hash_shift^e.window[e.strstart+x-1])&e.hash_mask,r=e.prev[e.strstart&e.w_mask]=e.head[e.ins_h],e.head[e.ins_h]=e.strstart),0!=--e.prev_length;);if(e.match_available=0,e.match_length=x-1,e.strstart++,n&&(N(e,!1),0===e.strm.avail_out))return A}else if(e.match_available){if((n=u._tr_tally(e,0,e.window[e.strstart-1]))&&N(e,!1),e.strstart++,e.lookahead--,0===e.strm.avail_out)return A}else e.match_available=1,e.strstart++,e.lookahead--}return e.match_available&&(n=u._tr_tally(e,0,e.window[e.strstart-1]),e.match_available=0),e.insert=e.strstart<x-1?e.strstart:x-1,t===f?(N(e,!0),0===e.strm.avail_out?O:B):e.last_lit&&(N(e,!1),0===e.strm.avail_out)?A:I}function M(e,t,r,n,i){this.good_length=e,this.max_lazy=t,this.nice_length=r,this.max_chain=n,this.func=i}function H(){this.strm=null,this.status=0,this.pending_buf=null,this.pending_buf_size=0,this.pending_out=0,this.pending=0,this.wrap=0,this.gzhead=null,this.gzindex=0,this.method=v,this.last_flush=-1,this.w_size=0,this.w_bits=0,this.w_mask=0,this.window=null,this.window_size=0,this.prev=null,this.head=null,this.ins_h=0,this.hash_size=0,this.hash_bits=0,this.hash_mask=0,this.hash_shift=0,this.block_start=0,this.match_length=0,this.prev_match=0,this.match_available=0,this.strstart=0,this.match_start=0,this.lookahead=0,this.prev_length=0,this.max_chain_length=0,this.max_lazy_match=0,this.level=0,this.strategy=0,this.good_match=0,this.nice_match=0,this.dyn_ltree=new c.Buf16(2*w),this.dyn_dtree=new c.Buf16(2*(2*a+1)),this.bl_tree=new c.Buf16(2*(2*o+1)),D(this.dyn_ltree),D(this.dyn_dtree),D(this.bl_tree),this.l_desc=null,this.d_desc=null,this.bl_desc=null,this.bl_count=new c.Buf16(k+1),this.heap=new c.Buf16(2*s+1),D(this.heap),this.heap_len=0,this.heap_max=0,this.depth=new c.Buf16(2*s+1),D(this.depth),this.l_buf=0,this.lit_bufsize=0,this.last_lit=0,this.d_buf=0,this.opt_len=0,this.static_len=0,this.matches=0,this.insert=0,this.bi_buf=0,this.bi_valid=0}function G(e){var t;return e&&e.state?(e.total_in=e.total_out=0,e.data_type=i,(t=e.state).pending=0,t.pending_out=0,t.wrap<0&&(t.wrap=-t.wrap),t.status=t.wrap?C:E,e.adler=2===t.wrap?0:1,t.last_flush=l,u._tr_init(t),m):R(e,_)}function K(e){var t=G(e);return t===m&&function(e){e.window_size=2*e.w_size,D(e.head),e.max_lazy_match=h[e.level].max_lazy,e.good_match=h[e.level].good_length,e.nice_match=h[e.level].nice_length,e.max_chain_length=h[e.level].max_chain,e.strstart=0,e.block_start=0,e.lookahead=0,e.insert=0,e.match_length=e.prev_length=x-1,e.match_available=0,e.ins_h=0}(e.state),t}function Y(e,t,r,n,i,s){if(!e)return _;var a=1;if(t===g&&(t=6),n<0?(a=0,n=-n):15<n&&(a=2,n-=16),i<1||y<i||r!==v||n<8||15<n||t<0||9<t||s<0||b<s)return R(e,_);8===n&&(n=9);var o=new H;return(e.state=o).strm=e,o.wrap=a,o.gzhead=null,o.w_bits=n,o.w_size=1<<o.w_bits,o.w_mask=o.w_size-1,o.hash_bits=i+7,o.hash_size=1<<o.hash_bits,o.hash_mask=o.hash_size-1,o.hash_shift=~~((o.hash_bits+x-1)/x),o.window=new c.Buf8(2*o.w_size),o.head=new c.Buf16(o.hash_size),o.prev=new c.Buf16(o.w_size),o.lit_bufsize=1<<i+6,o.pending_buf_size=4*o.lit_bufsize,o.pending_buf=new c.Buf8(o.pending_buf_size),o.d_buf=1*o.lit_bufsize,o.l_buf=3*o.lit_bufsize,o.level=t,o.strategy=s,o.method=r,K(e)}h=[new M(0,0,0,0,function(e,t){var r=65535;for(r>e.pending_buf_size-5&&(r=e.pending_buf_size-5);;){if(e.lookahead<=1){if(j(e),0===e.lookahead&&t===l)return A;if(0===e.lookahead)break}e.strstart+=e.lookahead,e.lookahead=0;var n=e.block_start+r;if((0===e.strstart||e.strstart>=n)&&(e.lookahead=e.strstart-n,e.strstart=n,N(e,!1),0===e.strm.avail_out))return A;if(e.strstart-e.block_start>=e.w_size-z&&(N(e,!1),0===e.strm.avail_out))return A}return e.insert=0,t===f?(N(e,!0),0===e.strm.avail_out?O:B):(e.strstart>e.block_start&&(N(e,!1),e.strm.avail_out),A)}),new M(4,4,8,4,Z),new M(4,5,16,8,Z),new M(4,6,32,32,Z),new M(4,4,16,16,W),new M(8,16,32,32,W),new M(8,16,128,128,W),new M(8,32,128,256,W),new M(32,128,258,1024,W),new M(32,258,258,4096,W)],r.deflateInit=function(e,t){return Y(e,t,v,15,8,0)},r.deflateInit2=Y,r.deflateReset=K,r.deflateResetKeep=G,r.deflateSetHeader=function(e,t){return e&&e.state?2!==e.state.wrap?_:(e.state.gzhead=t,m):_},r.deflate=function(e,t){var r,n,i,s;if(!e||!e.state||5<t||t<0)return e?R(e,_):_;if(n=e.state,!e.output||!e.input&&0!==e.avail_in||666===n.status&&t!==f)return R(e,0===e.avail_out?-5:_);if(n.strm=e,r=n.last_flush,n.last_flush=t,n.status===C)if(2===n.wrap)e.adler=0,U(n,31),U(n,139),U(n,8),n.gzhead?(U(n,(n.gzhead.text?1:0)+(n.gzhead.hcrc?2:0)+(n.gzhead.extra?4:0)+(n.gzhead.name?8:0)+(n.gzhead.comment?16:0)),U(n,255&n.gzhead.time),U(n,n.gzhead.time>>8&255),U(n,n.gzhead.time>>16&255),U(n,n.gzhead.time>>24&255),U(n,9===n.level?2:2<=n.strategy||n.level<2?4:0),U(n,255&n.gzhead.os),n.gzhead.extra&&n.gzhead.extra.length&&(U(n,255&n.gzhead.extra.length),U(n,n.gzhead.extra.length>>8&255)),n.gzhead.hcrc&&(e.adler=p(e.adler,n.pending_buf,n.pending,0)),n.gzindex=0,n.status=69):(U(n,0),U(n,0),U(n,0),U(n,0),U(n,0),U(n,9===n.level?2:2<=n.strategy||n.level<2?4:0),U(n,3),n.status=E);else{var a=v+(n.w_bits-8<<4)<<8;a|=(2<=n.strategy||n.level<2?0:n.level<6?1:6===n.level?2:3)<<6,0!==n.strstart&&(a|=32),a+=31-a%31,n.status=E,P(n,a),0!==n.strstart&&(P(n,e.adler>>>16),P(n,65535&e.adler)),e.adler=1}if(69===n.status)if(n.gzhead.extra){for(i=n.pending;n.gzindex<(65535&n.gzhead.extra.length)&&(n.pending!==n.pending_buf_size||(n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),F(e),i=n.pending,n.pending!==n.pending_buf_size));)U(n,255&n.gzhead.extra[n.gzindex]),n.gzindex++;n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),n.gzindex===n.gzhead.extra.length&&(n.gzindex=0,n.status=73)}else n.status=73;if(73===n.status)if(n.gzhead.name){i=n.pending;do{if(n.pending===n.pending_buf_size&&(n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),F(e),i=n.pending,n.pending===n.pending_buf_size)){s=1;break}s=n.gzindex<n.gzhead.name.length?255&n.gzhead.name.charCodeAt(n.gzindex++):0,U(n,s)}while(0!==s);n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),0===s&&(n.gzindex=0,n.status=91)}else n.status=91;if(91===n.status)if(n.gzhead.comment){i=n.pending;do{if(n.pending===n.pending_buf_size&&(n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),F(e),i=n.pending,n.pending===n.pending_buf_size)){s=1;break}s=n.gzindex<n.gzhead.comment.length?255&n.gzhead.comment.charCodeAt(n.gzindex++):0,U(n,s)}while(0!==s);n.gzhead.hcrc&&n.pending>i&&(e.adler=p(e.adler,n.pending_buf,n.pending-i,i)),0===s&&(n.status=103)}else n.status=103;if(103===n.status&&(n.gzhead.hcrc?(n.pending+2>n.pending_buf_size&&F(e),n.pending+2<=n.pending_buf_size&&(U(n,255&e.adler),U(n,e.adler>>8&255),e.adler=0,n.status=E)):n.status=E),0!==n.pending){if(F(e),0===e.avail_out)return n.last_flush=-1,m}else if(0===e.avail_in&&T(t)<=T(r)&&t!==f)return R(e,-5);if(666===n.status&&0!==e.avail_in)return R(e,-5);if(0!==e.avail_in||0!==n.lookahead||t!==l&&666!==n.status){var o=2===n.strategy?function(e,t){for(var r;;){if(0===e.lookahead&&(j(e),0===e.lookahead)){if(t===l)return A;break}if(e.match_length=0,r=u._tr_tally(e,0,e.window[e.strstart]),e.lookahead--,e.strstart++,r&&(N(e,!1),0===e.strm.avail_out))return A}return e.insert=0,t===f?(N(e,!0),0===e.strm.avail_out?O:B):e.last_lit&&(N(e,!1),0===e.strm.avail_out)?A:I}(n,t):3===n.strategy?function(e,t){for(var r,n,i,s,a=e.window;;){if(e.lookahead<=S){if(j(e),e.lookahead<=S&&t===l)return A;if(0===e.lookahead)break}if(e.match_length=0,e.lookahead>=x&&0<e.strstart&&(n=a[i=e.strstart-1])===a[++i]&&n===a[++i]&&n===a[++i]){s=e.strstart+S;do{}while(n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&n===a[++i]&&i<s);e.match_length=S-(s-i),e.match_length>e.lookahead&&(e.match_length=e.lookahead)}if(e.match_length>=x?(r=u._tr_tally(e,1,e.match_length-x),e.lookahead-=e.match_length,e.strstart+=e.match_length,e.match_length=0):(r=u._tr_tally(e,0,e.window[e.strstart]),e.lookahead--,e.strstart++),r&&(N(e,!1),0===e.strm.avail_out))return A}return e.insert=0,t===f?(N(e,!0),0===e.strm.avail_out?O:B):e.last_lit&&(N(e,!1),0===e.strm.avail_out)?A:I}(n,t):h[n.level].func(n,t);if(o!==O&&o!==B||(n.status=666),o===A||o===O)return 0===e.avail_out&&(n.last_flush=-1),m;if(o===I&&(1===t?u._tr_align(n):5!==t&&(u._tr_stored_block(n,0,0,!1),3===t&&(D(n.head),0===n.lookahead&&(n.strstart=0,n.block_start=0,n.insert=0))),F(e),0===e.avail_out))return n.last_flush=-1,m}return t!==f?m:n.wrap<=0?1:(2===n.wrap?(U(n,255&e.adler),U(n,e.adler>>8&255),U(n,e.adler>>16&255),U(n,e.adler>>24&255),U(n,255&e.total_in),U(n,e.total_in>>8&255),U(n,e.total_in>>16&255),U(n,e.total_in>>24&255)):(P(n,e.adler>>>16),P(n,65535&e.adler)),F(e),0<n.wrap&&(n.wrap=-n.wrap),0!==n.pending?m:1)},r.deflateEnd=function(e){var t;return e&&e.state?(t=e.state.status)!==C&&69!==t&&73!==t&&91!==t&&103!==t&&t!==E&&666!==t?R(e,_):(e.state=null,t===E?R(e,-3):m):_},r.deflateSetDictionary=function(e,t){var r,n,i,s,a,o,h,u,l=t.length;if(!e||!e.state)return _;if(2===(s=(r=e.state).wrap)||1===s&&r.status!==C||r.lookahead)return _;for(1===s&&(e.adler=d(e.adler,t,l,0)),r.wrap=0,l>=r.w_size&&(0===s&&(D(r.head),r.strstart=0,r.block_start=0,r.insert=0),u=new c.Buf8(r.w_size),c.arraySet(u,t,l-r.w_size,r.w_size,0),t=u,l=r.w_size),a=e.avail_in,o=e.next_in,h=e.input,e.avail_in=l,e.next_in=0,e.input=t,j(r);r.lookahead>=x;){for(n=r.strstart,i=r.lookahead-(x-1);r.ins_h=(r.ins_h<<r.hash_shift^r.window[n+x-1])&r.hash_mask,r.prev[n&r.w_mask]=r.head[r.ins_h],r.head[r.ins_h]=n,n++,--i;);r.strstart=n,r.lookahead=x-1,j(r)}return r.strstart+=r.lookahead,r.block_start=r.strstart,r.insert=r.lookahead,r.lookahead=0,r.match_length=r.prev_length=x-1,r.match_available=0,e.next_in=o,e.input=h,e.avail_in=a,r.wrap=s,m},r.deflateInfo="pako deflate (from Nodeca project)"},{"../utils/common":41,"./adler32":43,"./crc32":45,"./messages":51,"./trees":52}],47:[function(e,t,r){"use strict";t.exports=function(){this.text=0,this.time=0,this.xflags=0,this.os=0,this.extra=null,this.extra_len=0,this.name="",this.comment="",this.hcrc=0,this.done=!1}},{}],48:[function(e,t,r){"use strict";t.exports=function(e,t){var r,n,i,s,a,o,h,u,l,f,c,d,p,m,_,g,b,v,y,w,k,x,S,z,C;r=e.state,n=e.next_in,z=e.input,i=n+(e.avail_in-5),s=e.next_out,C=e.output,a=s-(t-e.avail_out),o=s+(e.avail_out-257),h=r.dmax,u=r.wsize,l=r.whave,f=r.wnext,c=r.window,d=r.hold,p=r.bits,m=r.lencode,_=r.distcode,g=(1<<r.lenbits)-1,b=(1<<r.distbits)-1;e:do{p<15&&(d+=z[n++]<<p,p+=8,d+=z[n++]<<p,p+=8),v=m[d&g];t:for(;;){if(d>>>=y=v>>>24,p-=y,0===(y=v>>>16&255))C[s++]=65535&v;else{if(!(16&y)){if(0==(64&y)){v=m[(65535&v)+(d&(1<<y)-1)];continue t}if(32&y){r.mode=12;break e}e.msg="invalid literal/length code",r.mode=30;break e}w=65535&v,(y&=15)&&(p<y&&(d+=z[n++]<<p,p+=8),w+=d&(1<<y)-1,d>>>=y,p-=y),p<15&&(d+=z[n++]<<p,p+=8,d+=z[n++]<<p,p+=8),v=_[d&b];r:for(;;){if(d>>>=y=v>>>24,p-=y,!(16&(y=v>>>16&255))){if(0==(64&y)){v=_[(65535&v)+(d&(1<<y)-1)];continue r}e.msg="invalid distance code",r.mode=30;break e}if(k=65535&v,p<(y&=15)&&(d+=z[n++]<<p,(p+=8)<y&&(d+=z[n++]<<p,p+=8)),h<(k+=d&(1<<y)-1)){e.msg="invalid distance too far back",r.mode=30;break e}if(d>>>=y,p-=y,(y=s-a)<k){if(l<(y=k-y)&&r.sane){e.msg="invalid distance too far back",r.mode=30;break e}if(S=c,(x=0)===f){if(x+=u-y,y<w){for(w-=y;C[s++]=c[x++],--y;);x=s-k,S=C}}else if(f<y){if(x+=u+f-y,(y-=f)<w){for(w-=y;C[s++]=c[x++],--y;);if(x=0,f<w){for(w-=y=f;C[s++]=c[x++],--y;);x=s-k,S=C}}}else if(x+=f-y,y<w){for(w-=y;C[s++]=c[x++],--y;);x=s-k,S=C}for(;2<w;)C[s++]=S[x++],C[s++]=S[x++],C[s++]=S[x++],w-=3;w&&(C[s++]=S[x++],1<w&&(C[s++]=S[x++]))}else{for(x=s-k;C[s++]=C[x++],C[s++]=C[x++],C[s++]=C[x++],2<(w-=3););w&&(C[s++]=C[x++],1<w&&(C[s++]=C[x++]))}break}}break}}while(n<i&&s<o);n-=w=p>>3,d&=(1<<(p-=w<<3))-1,e.next_in=n,e.next_out=s,e.avail_in=n<i?i-n+5:5-(n-i),e.avail_out=s<o?o-s+257:257-(s-o),r.hold=d,r.bits=p}},{}],49:[function(e,t,r){"use strict";var I=e("../utils/common"),O=e("./adler32"),B=e("./crc32"),R=e("./inffast"),T=e("./inftrees"),D=1,F=2,N=0,U=-2,P=1,n=852,i=592;function L(e){return(e>>>24&255)+(e>>>8&65280)+((65280&e)<<8)+((255&e)<<24)}function s(){this.mode=0,this.last=!1,this.wrap=0,this.havedict=!1,this.flags=0,this.dmax=0,this.check=0,this.total=0,this.head=null,this.wbits=0,this.wsize=0,this.whave=0,this.wnext=0,this.window=null,this.hold=0,this.bits=0,this.length=0,this.offset=0,this.extra=0,this.lencode=null,this.distcode=null,this.lenbits=0,this.distbits=0,this.ncode=0,this.nlen=0,this.ndist=0,this.have=0,this.next=null,this.lens=new I.Buf16(320),this.work=new I.Buf16(288),this.lendyn=null,this.distdyn=null,this.sane=0,this.back=0,this.was=0}function a(e){var t;return e&&e.state?(t=e.state,e.total_in=e.total_out=t.total=0,e.msg="",t.wrap&&(e.adler=1&t.wrap),t.mode=P,t.last=0,t.havedict=0,t.dmax=32768,t.head=null,t.hold=0,t.bits=0,t.lencode=t.lendyn=new I.Buf32(n),t.distcode=t.distdyn=new I.Buf32(i),t.sane=1,t.back=-1,N):U}function o(e){var t;return e&&e.state?((t=e.state).wsize=0,t.whave=0,t.wnext=0,a(e)):U}function h(e,t){var r,n;return e&&e.state?(n=e.state,t<0?(r=0,t=-t):(r=1+(t>>4),t<48&&(t&=15)),t&&(t<8||15<t)?U:(null!==n.window&&n.wbits!==t&&(n.window=null),n.wrap=r,n.wbits=t,o(e))):U}function u(e,t){var r,n;return e?(n=new s,(e.state=n).window=null,(r=h(e,t))!==N&&(e.state=null),r):U}var l,f,c=!0;function j(e){if(c){var t;for(l=new I.Buf32(512),f=new I.Buf32(32),t=0;t<144;)e.lens[t++]=8;for(;t<256;)e.lens[t++]=9;for(;t<280;)e.lens[t++]=7;for(;t<288;)e.lens[t++]=8;for(T(D,e.lens,0,288,l,0,e.work,{bits:9}),t=0;t<32;)e.lens[t++]=5;T(F,e.lens,0,32,f,0,e.work,{bits:5}),c=!1}e.lencode=l,e.lenbits=9,e.distcode=f,e.distbits=5}function Z(e,t,r,n){var i,s=e.state;return null===s.window&&(s.wsize=1<<s.wbits,s.wnext=0,s.whave=0,s.window=new I.Buf8(s.wsize)),n>=s.wsize?(I.arraySet(s.window,t,r-s.wsize,s.wsize,0),s.wnext=0,s.whave=s.wsize):(n<(i=s.wsize-s.wnext)&&(i=n),I.arraySet(s.window,t,r-n,i,s.wnext),(n-=i)?(I.arraySet(s.window,t,r-n,n,0),s.wnext=n,s.whave=s.wsize):(s.wnext+=i,s.wnext===s.wsize&&(s.wnext=0),s.whave<s.wsize&&(s.whave+=i))),0}r.inflateReset=o,r.inflateReset2=h,r.inflateResetKeep=a,r.inflateInit=function(e){return u(e,15)},r.inflateInit2=u,r.inflate=function(e,t){var r,n,i,s,a,o,h,u,l,f,c,d,p,m,_,g,b,v,y,w,k,x,S,z,C=0,E=new I.Buf8(4),A=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15];if(!e||!e.state||!e.output||!e.input&&0!==e.avail_in)return U;12===(r=e.state).mode&&(r.mode=13),a=e.next_out,i=e.output,h=e.avail_out,s=e.next_in,n=e.input,o=e.avail_in,u=r.hold,l=r.bits,f=o,c=h,x=N;e:for(;;)switch(r.mode){case P:if(0===r.wrap){r.mode=13;break}for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(2&r.wrap&&35615===u){E[r.check=0]=255&u,E[1]=u>>>8&255,r.check=B(r.check,E,2,0),l=u=0,r.mode=2;break}if(r.flags=0,r.head&&(r.head.done=!1),!(1&r.wrap)||(((255&u)<<8)+(u>>8))%31){e.msg="incorrect header check",r.mode=30;break}if(8!=(15&u)){e.msg="unknown compression method",r.mode=30;break}if(l-=4,k=8+(15&(u>>>=4)),0===r.wbits)r.wbits=k;else if(k>r.wbits){e.msg="invalid window size",r.mode=30;break}r.dmax=1<<k,e.adler=r.check=1,r.mode=512&u?10:12,l=u=0;break;case 2:for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(r.flags=u,8!=(255&r.flags)){e.msg="unknown compression method",r.mode=30;break}if(57344&r.flags){e.msg="unknown header flags set",r.mode=30;break}r.head&&(r.head.text=u>>8&1),512&r.flags&&(E[0]=255&u,E[1]=u>>>8&255,r.check=B(r.check,E,2,0)),l=u=0,r.mode=3;case 3:for(;l<32;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.head&&(r.head.time=u),512&r.flags&&(E[0]=255&u,E[1]=u>>>8&255,E[2]=u>>>16&255,E[3]=u>>>24&255,r.check=B(r.check,E,4,0)),l=u=0,r.mode=4;case 4:for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.head&&(r.head.xflags=255&u,r.head.os=u>>8),512&r.flags&&(E[0]=255&u,E[1]=u>>>8&255,r.check=B(r.check,E,2,0)),l=u=0,r.mode=5;case 5:if(1024&r.flags){for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.length=u,r.head&&(r.head.extra_len=u),512&r.flags&&(E[0]=255&u,E[1]=u>>>8&255,r.check=B(r.check,E,2,0)),l=u=0}else r.head&&(r.head.extra=null);r.mode=6;case 6:if(1024&r.flags&&(o<(d=r.length)&&(d=o),d&&(r.head&&(k=r.head.extra_len-r.length,r.head.extra||(r.head.extra=new Array(r.head.extra_len)),I.arraySet(r.head.extra,n,s,d,k)),512&r.flags&&(r.check=B(r.check,n,d,s)),o-=d,s+=d,r.length-=d),r.length))break e;r.length=0,r.mode=7;case 7:if(2048&r.flags){if(0===o)break e;for(d=0;k=n[s+d++],r.head&&k&&r.length<65536&&(r.head.name+=String.fromCharCode(k)),k&&d<o;);if(512&r.flags&&(r.check=B(r.check,n,d,s)),o-=d,s+=d,k)break e}else r.head&&(r.head.name=null);r.length=0,r.mode=8;case 8:if(4096&r.flags){if(0===o)break e;for(d=0;k=n[s+d++],r.head&&k&&r.length<65536&&(r.head.comment+=String.fromCharCode(k)),k&&d<o;);if(512&r.flags&&(r.check=B(r.check,n,d,s)),o-=d,s+=d,k)break e}else r.head&&(r.head.comment=null);r.mode=9;case 9:if(512&r.flags){for(;l<16;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(u!==(65535&r.check)){e.msg="header crc mismatch",r.mode=30;break}l=u=0}r.head&&(r.head.hcrc=r.flags>>9&1,r.head.done=!0),e.adler=r.check=0,r.mode=12;break;case 10:for(;l<32;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}e.adler=r.check=L(u),l=u=0,r.mode=11;case 11:if(0===r.havedict)return e.next_out=a,e.avail_out=h,e.next_in=s,e.avail_in=o,r.hold=u,r.bits=l,2;e.adler=r.check=1,r.mode=12;case 12:if(5===t||6===t)break e;case 13:if(r.last){u>>>=7&l,l-=7&l,r.mode=27;break}for(;l<3;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}switch(r.last=1&u,l-=1,3&(u>>>=1)){case 0:r.mode=14;break;case 1:if(j(r),r.mode=20,6!==t)break;u>>>=2,l-=2;break e;case 2:r.mode=17;break;case 3:e.msg="invalid block type",r.mode=30}u>>>=2,l-=2;break;case 14:for(u>>>=7&l,l-=7&l;l<32;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if((65535&u)!=(u>>>16^65535)){e.msg="invalid stored block lengths",r.mode=30;break}if(r.length=65535&u,l=u=0,r.mode=15,6===t)break e;case 15:r.mode=16;case 16:if(d=r.length){if(o<d&&(d=o),h<d&&(d=h),0===d)break e;I.arraySet(i,n,s,d,a),o-=d,s+=d,h-=d,a+=d,r.length-=d;break}r.mode=12;break;case 17:for(;l<14;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(r.nlen=257+(31&u),u>>>=5,l-=5,r.ndist=1+(31&u),u>>>=5,l-=5,r.ncode=4+(15&u),u>>>=4,l-=4,286<r.nlen||30<r.ndist){e.msg="too many length or distance symbols",r.mode=30;break}r.have=0,r.mode=18;case 18:for(;r.have<r.ncode;){for(;l<3;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.lens[A[r.have++]]=7&u,u>>>=3,l-=3}for(;r.have<19;)r.lens[A[r.have++]]=0;if(r.lencode=r.lendyn,r.lenbits=7,S={bits:r.lenbits},x=T(0,r.lens,0,19,r.lencode,0,r.work,S),r.lenbits=S.bits,x){e.msg="invalid code lengths set",r.mode=30;break}r.have=0,r.mode=19;case 19:for(;r.have<r.nlen+r.ndist;){for(;g=(C=r.lencode[u&(1<<r.lenbits)-1])>>>16&255,b=65535&C,!((_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(b<16)u>>>=_,l-=_,r.lens[r.have++]=b;else{if(16===b){for(z=_+2;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(u>>>=_,l-=_,0===r.have){e.msg="invalid bit length repeat",r.mode=30;break}k=r.lens[r.have-1],d=3+(3&u),u>>>=2,l-=2}else if(17===b){for(z=_+3;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}l-=_,k=0,d=3+(7&(u>>>=_)),u>>>=3,l-=3}else{for(z=_+7;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}l-=_,k=0,d=11+(127&(u>>>=_)),u>>>=7,l-=7}if(r.have+d>r.nlen+r.ndist){e.msg="invalid bit length repeat",r.mode=30;break}for(;d--;)r.lens[r.have++]=k}}if(30===r.mode)break;if(0===r.lens[256]){e.msg="invalid code -- missing end-of-block",r.mode=30;break}if(r.lenbits=9,S={bits:r.lenbits},x=T(D,r.lens,0,r.nlen,r.lencode,0,r.work,S),r.lenbits=S.bits,x){e.msg="invalid literal/lengths set",r.mode=30;break}if(r.distbits=6,r.distcode=r.distdyn,S={bits:r.distbits},x=T(F,r.lens,r.nlen,r.ndist,r.distcode,0,r.work,S),r.distbits=S.bits,x){e.msg="invalid distances set",r.mode=30;break}if(r.mode=20,6===t)break e;case 20:r.mode=21;case 21:if(6<=o&&258<=h){e.next_out=a,e.avail_out=h,e.next_in=s,e.avail_in=o,r.hold=u,r.bits=l,R(e,c),a=e.next_out,i=e.output,h=e.avail_out,s=e.next_in,n=e.input,o=e.avail_in,u=r.hold,l=r.bits,12===r.mode&&(r.back=-1);break}for(r.back=0;g=(C=r.lencode[u&(1<<r.lenbits)-1])>>>16&255,b=65535&C,!((_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(g&&0==(240&g)){for(v=_,y=g,w=b;g=(C=r.lencode[w+((u&(1<<v+y)-1)>>v)])>>>16&255,b=65535&C,!(v+(_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}u>>>=v,l-=v,r.back+=v}if(u>>>=_,l-=_,r.back+=_,r.length=b,0===g){r.mode=26;break}if(32&g){r.back=-1,r.mode=12;break}if(64&g){e.msg="invalid literal/length code",r.mode=30;break}r.extra=15&g,r.mode=22;case 22:if(r.extra){for(z=r.extra;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.length+=u&(1<<r.extra)-1,u>>>=r.extra,l-=r.extra,r.back+=r.extra}r.was=r.length,r.mode=23;case 23:for(;g=(C=r.distcode[u&(1<<r.distbits)-1])>>>16&255,b=65535&C,!((_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(0==(240&g)){for(v=_,y=g,w=b;g=(C=r.distcode[w+((u&(1<<v+y)-1)>>v)])>>>16&255,b=65535&C,!(v+(_=C>>>24)<=l);){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}u>>>=v,l-=v,r.back+=v}if(u>>>=_,l-=_,r.back+=_,64&g){e.msg="invalid distance code",r.mode=30;break}r.offset=b,r.extra=15&g,r.mode=24;case 24:if(r.extra){for(z=r.extra;l<z;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}r.offset+=u&(1<<r.extra)-1,u>>>=r.extra,l-=r.extra,r.back+=r.extra}if(r.offset>r.dmax){e.msg="invalid distance too far back",r.mode=30;break}r.mode=25;case 25:if(0===h)break e;if(d=c-h,r.offset>d){if((d=r.offset-d)>r.whave&&r.sane){e.msg="invalid distance too far back",r.mode=30;break}p=d>r.wnext?(d-=r.wnext,r.wsize-d):r.wnext-d,d>r.length&&(d=r.length),m=r.window}else m=i,p=a-r.offset,d=r.length;for(h<d&&(d=h),h-=d,r.length-=d;i[a++]=m[p++],--d;);0===r.length&&(r.mode=21);break;case 26:if(0===h)break e;i[a++]=r.length,h--,r.mode=21;break;case 27:if(r.wrap){for(;l<32;){if(0===o)break e;o--,u|=n[s++]<<l,l+=8}if(c-=h,e.total_out+=c,r.total+=c,c&&(e.adler=r.check=r.flags?B(r.check,i,c,a-c):O(r.check,i,c,a-c)),c=h,(r.flags?u:L(u))!==r.check){e.msg="incorrect data check",r.mode=30;break}l=u=0}r.mode=28;case 28:if(r.wrap&&r.flags){for(;l<32;){if(0===o)break e;o--,u+=n[s++]<<l,l+=8}if(u!==(4294967295&r.total)){e.msg="incorrect length check",r.mode=30;break}l=u=0}r.mode=29;case 29:x=1;break e;case 30:x=-3;break e;case 31:return-4;case 32:default:return U}return e.next_out=a,e.avail_out=h,e.next_in=s,e.avail_in=o,r.hold=u,r.bits=l,(r.wsize||c!==e.avail_out&&r.mode<30&&(r.mode<27||4!==t))&&Z(e,e.output,e.next_out,c-e.avail_out)?(r.mode=31,-4):(f-=e.avail_in,c-=e.avail_out,e.total_in+=f,e.total_out+=c,r.total+=c,r.wrap&&c&&(e.adler=r.check=r.flags?B(r.check,i,c,e.next_out-c):O(r.check,i,c,e.next_out-c)),e.data_type=r.bits+(r.last?64:0)+(12===r.mode?128:0)+(20===r.mode||15===r.mode?256:0),(0==f&&0===c||4===t)&&x===N&&(x=-5),x)},r.inflateEnd=function(e){if(!e||!e.state)return U;var t=e.state;return t.window&&(t.window=null),e.state=null,N},r.inflateGetHeader=function(e,t){var r;return e&&e.state?0==(2&(r=e.state).wrap)?U:((r.head=t).done=!1,N):U},r.inflateSetDictionary=function(e,t){var r,n=t.length;return e&&e.state?0!==(r=e.state).wrap&&11!==r.mode?U:11===r.mode&&O(1,t,n,0)!==r.check?-3:Z(e,t,n,n)?(r.mode=31,-4):(r.havedict=1,N):U},r.inflateInfo="pako inflate (from Nodeca project)"},{"../utils/common":41,"./adler32":43,"./crc32":45,"./inffast":48,"./inftrees":50}],50:[function(e,t,r){"use strict";var D=e("../utils/common"),F=[3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258,0,0],N=[16,16,16,16,16,16,16,16,17,17,17,17,18,18,18,18,19,19,19,19,20,20,20,20,21,21,21,21,16,72,78],U=[1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577,0,0],P=[16,16,16,16,17,17,18,18,19,19,20,20,21,21,22,22,23,23,24,24,25,25,26,26,27,27,28,28,29,29,64,64];t.exports=function(e,t,r,n,i,s,a,o){var h,u,l,f,c,d,p,m,_,g=o.bits,b=0,v=0,y=0,w=0,k=0,x=0,S=0,z=0,C=0,E=0,A=null,I=0,O=new D.Buf16(16),B=new D.Buf16(16),R=null,T=0;for(b=0;b<=15;b++)O[b]=0;for(v=0;v<n;v++)O[t[r+v]]++;for(k=g,w=15;1<=w&&0===O[w];w--);if(w<k&&(k=w),0===w)return i[s++]=20971520,i[s++]=20971520,o.bits=1,0;for(y=1;y<w&&0===O[y];y++);for(k<y&&(k=y),b=z=1;b<=15;b++)if(z<<=1,(z-=O[b])<0)return-1;if(0<z&&(0===e||1!==w))return-1;for(B[1]=0,b=1;b<15;b++)B[b+1]=B[b]+O[b];for(v=0;v<n;v++)0!==t[r+v]&&(a[B[t[r+v]]++]=v);if(d=0===e?(A=R=a,19):1===e?(A=F,I-=257,R=N,T-=257,256):(A=U,R=P,-1),b=y,c=s,S=v=E=0,l=-1,f=(C=1<<(x=k))-1,1===e&&852<C||2===e&&592<C)return 1;for(;;){for(p=b-S,_=a[v]<d?(m=0,a[v]):a[v]>d?(m=R[T+a[v]],A[I+a[v]]):(m=96,0),h=1<<b-S,y=u=1<<x;i[c+(E>>S)+(u-=h)]=p<<24|m<<16|_|0,0!==u;);for(h=1<<b-1;E&h;)h>>=1;if(0!==h?(E&=h-1,E+=h):E=0,v++,0==--O[b]){if(b===w)break;b=t[r+a[v]]}if(k<b&&(E&f)!==l){for(0===S&&(S=k),c+=y,z=1<<(x=b-S);x+S<w&&!((z-=O[x+S])<=0);)x++,z<<=1;if(C+=1<<x,1===e&&852<C||2===e&&592<C)return 1;i[l=E&f]=k<<24|x<<16|c-s|0}}return 0!==E&&(i[c+E]=b-S<<24|64<<16|0),o.bits=k,0}},{"../utils/common":41}],51:[function(e,t,r){"use strict";t.exports={2:"need dictionary",1:"stream end",0:"","-1":"file error","-2":"stream error","-3":"data error","-4":"insufficient memory","-5":"buffer error","-6":"incompatible version"}},{}],52:[function(e,t,r){"use strict";var i=e("../utils/common"),o=0,h=1;function n(e){for(var t=e.length;0<=--t;)e[t]=0}var s=0,a=29,u=256,l=u+1+a,f=30,c=19,_=2*l+1,g=15,d=16,p=7,m=256,b=16,v=17,y=18,w=[0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0],k=[0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13],x=[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,3,7],S=[16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15],z=new Array(2*(l+2));n(z);var C=new Array(2*f);n(C);var E=new Array(512);n(E);var A=new Array(256);n(A);var I=new Array(a);n(I);var O,B,R,T=new Array(f);function D(e,t,r,n,i){this.static_tree=e,this.extra_bits=t,this.extra_base=r,this.elems=n,this.max_length=i,this.has_stree=e&&e.length}function F(e,t){this.dyn_tree=e,this.max_code=0,this.stat_desc=t}function N(e){return e<256?E[e]:E[256+(e>>>7)]}function U(e,t){e.pending_buf[e.pending++]=255&t,e.pending_buf[e.pending++]=t>>>8&255}function P(e,t,r){e.bi_valid>d-r?(e.bi_buf|=t<<e.bi_valid&65535,U(e,e.bi_buf),e.bi_buf=t>>d-e.bi_valid,e.bi_valid+=r-d):(e.bi_buf|=t<<e.bi_valid&65535,e.bi_valid+=r)}function L(e,t,r){P(e,r[2*t],r[2*t+1])}function j(e,t){for(var r=0;r|=1&e,e>>>=1,r<<=1,0<--t;);return r>>>1}function Z(e,t,r){var n,i,s=new Array(g+1),a=0;for(n=1;n<=g;n++)s[n]=a=a+r[n-1]<<1;for(i=0;i<=t;i++){var o=e[2*i+1];0!==o&&(e[2*i]=j(s[o]++,o))}}function W(e){var t;for(t=0;t<l;t++)e.dyn_ltree[2*t]=0;for(t=0;t<f;t++)e.dyn_dtree[2*t]=0;for(t=0;t<c;t++)e.bl_tree[2*t]=0;e.dyn_ltree[2*m]=1,e.opt_len=e.static_len=0,e.last_lit=e.matches=0}function M(e){8<e.bi_valid?U(e,e.bi_buf):0<e.bi_valid&&(e.pending_buf[e.pending++]=e.bi_buf),e.bi_buf=0,e.bi_valid=0}function H(e,t,r,n){var i=2*t,s=2*r;return e[i]<e[s]||e[i]===e[s]&&n[t]<=n[r]}function G(e,t,r){for(var n=e.heap[r],i=r<<1;i<=e.heap_len&&(i<e.heap_len&&H(t,e.heap[i+1],e.heap[i],e.depth)&&i++,!H(t,n,e.heap[i],e.depth));)e.heap[r]=e.heap[i],r=i,i<<=1;e.heap[r]=n}function K(e,t,r){var n,i,s,a,o=0;if(0!==e.last_lit)for(;n=e.pending_buf[e.d_buf+2*o]<<8|e.pending_buf[e.d_buf+2*o+1],i=e.pending_buf[e.l_buf+o],o++,0===n?L(e,i,t):(L(e,(s=A[i])+u+1,t),0!==(a=w[s])&&P(e,i-=I[s],a),L(e,s=N(--n),r),0!==(a=k[s])&&P(e,n-=T[s],a)),o<e.last_lit;);L(e,m,t)}function Y(e,t){var r,n,i,s=t.dyn_tree,a=t.stat_desc.static_tree,o=t.stat_desc.has_stree,h=t.stat_desc.elems,u=-1;for(e.heap_len=0,e.heap_max=_,r=0;r<h;r++)0!==s[2*r]?(e.heap[++e.heap_len]=u=r,e.depth[r]=0):s[2*r+1]=0;for(;e.heap_len<2;)s[2*(i=e.heap[++e.heap_len]=u<2?++u:0)]=1,e.depth[i]=0,e.opt_len--,o&&(e.static_len-=a[2*i+1]);for(t.max_code=u,r=e.heap_len>>1;1<=r;r--)G(e,s,r);for(i=h;r=e.heap[1],e.heap[1]=e.heap[e.heap_len--],G(e,s,1),n=e.heap[1],e.heap[--e.heap_max]=r,e.heap[--e.heap_max]=n,s[2*i]=s[2*r]+s[2*n],e.depth[i]=(e.depth[r]>=e.depth[n]?e.depth[r]:e.depth[n])+1,s[2*r+1]=s[2*n+1]=i,e.heap[1]=i++,G(e,s,1),2<=e.heap_len;);e.heap[--e.heap_max]=e.heap[1],function(e,t){var r,n,i,s,a,o,h=t.dyn_tree,u=t.max_code,l=t.stat_desc.static_tree,f=t.stat_desc.has_stree,c=t.stat_desc.extra_bits,d=t.stat_desc.extra_base,p=t.stat_desc.max_length,m=0;for(s=0;s<=g;s++)e.bl_count[s]=0;for(h[2*e.heap[e.heap_max]+1]=0,r=e.heap_max+1;r<_;r++)p<(s=h[2*h[2*(n=e.heap[r])+1]+1]+1)&&(s=p,m++),h[2*n+1]=s,u<n||(e.bl_count[s]++,a=0,d<=n&&(a=c[n-d]),o=h[2*n],e.opt_len+=o*(s+a),f&&(e.static_len+=o*(l[2*n+1]+a)));if(0!==m){do{for(s=p-1;0===e.bl_count[s];)s--;e.bl_count[s]--,e.bl_count[s+1]+=2,e.bl_count[p]--,m-=2}while(0<m);for(s=p;0!==s;s--)for(n=e.bl_count[s];0!==n;)u<(i=e.heap[--r])||(h[2*i+1]!==s&&(e.opt_len+=(s-h[2*i+1])*h[2*i],h[2*i+1]=s),n--)}}(e,t),Z(s,u,e.bl_count)}function X(e,t,r){var n,i,s=-1,a=t[1],o=0,h=7,u=4;for(0===a&&(h=138,u=3),t[2*(r+1)+1]=65535,n=0;n<=r;n++)i=a,a=t[2*(n+1)+1],++o<h&&i===a||(o<u?e.bl_tree[2*i]+=o:0!==i?(i!==s&&e.bl_tree[2*i]++,e.bl_tree[2*b]++):o<=10?e.bl_tree[2*v]++:e.bl_tree[2*y]++,s=i,u=(o=0)===a?(h=138,3):i===a?(h=6,3):(h=7,4))}function V(e,t,r){var n,i,s=-1,a=t[1],o=0,h=7,u=4;for(0===a&&(h=138,u=3),n=0;n<=r;n++)if(i=a,a=t[2*(n+1)+1],!(++o<h&&i===a)){if(o<u)for(;L(e,i,e.bl_tree),0!=--o;);else 0!==i?(i!==s&&(L(e,i,e.bl_tree),o--),L(e,b,e.bl_tree),P(e,o-3,2)):o<=10?(L(e,v,e.bl_tree),P(e,o-3,3)):(L(e,y,e.bl_tree),P(e,o-11,7));s=i,u=(o=0)===a?(h=138,3):i===a?(h=6,3):(h=7,4)}}n(T);var q=!1;function J(e,t,r,n){P(e,(s<<1)+(n?1:0),3),function(e,t,r,n){M(e),n&&(U(e,r),U(e,~r)),i.arraySet(e.pending_buf,e.window,t,r,e.pending),e.pending+=r}(e,t,r,!0)}r._tr_init=function(e){q||(function(){var e,t,r,n,i,s=new Array(g+1);for(n=r=0;n<a-1;n++)for(I[n]=r,e=0;e<1<<w[n];e++)A[r++]=n;for(A[r-1]=n,n=i=0;n<16;n++)for(T[n]=i,e=0;e<1<<k[n];e++)E[i++]=n;for(i>>=7;n<f;n++)for(T[n]=i<<7,e=0;e<1<<k[n]-7;e++)E[256+i++]=n;for(t=0;t<=g;t++)s[t]=0;for(e=0;e<=143;)z[2*e+1]=8,e++,s[8]++;for(;e<=255;)z[2*e+1]=9,e++,s[9]++;for(;e<=279;)z[2*e+1]=7,e++,s[7]++;for(;e<=287;)z[2*e+1]=8,e++,s[8]++;for(Z(z,l+1,s),e=0;e<f;e++)C[2*e+1]=5,C[2*e]=j(e,5);O=new D(z,w,u+1,l,g),B=new D(C,k,0,f,g),R=new D(new Array(0),x,0,c,p)}(),q=!0),e.l_desc=new F(e.dyn_ltree,O),e.d_desc=new F(e.dyn_dtree,B),e.bl_desc=new F(e.bl_tree,R),e.bi_buf=0,e.bi_valid=0,W(e)},r._tr_stored_block=J,r._tr_flush_block=function(e,t,r,n){var i,s,a=0;0<e.level?(2===e.strm.data_type&&(e.strm.data_type=function(e){var t,r=4093624447;for(t=0;t<=31;t++,r>>>=1)if(1&r&&0!==e.dyn_ltree[2*t])return o;if(0!==e.dyn_ltree[18]||0!==e.dyn_ltree[20]||0!==e.dyn_ltree[26])return h;for(t=32;t<u;t++)if(0!==e.dyn_ltree[2*t])return h;return o}(e)),Y(e,e.l_desc),Y(e,e.d_desc),a=function(e){var t;for(X(e,e.dyn_ltree,e.l_desc.max_code),X(e,e.dyn_dtree,e.d_desc.max_code),Y(e,e.bl_desc),t=c-1;3<=t&&0===e.bl_tree[2*S[t]+1];t--);return e.opt_len+=3*(t+1)+5+5+4,t}(e),i=e.opt_len+3+7>>>3,(s=e.static_len+3+7>>>3)<=i&&(i=s)):i=s=r+5,r+4<=i&&-1!==t?J(e,t,r,n):4===e.strategy||s===i?(P(e,2+(n?1:0),3),K(e,z,C)):(P(e,4+(n?1:0),3),function(e,t,r,n){var i;for(P(e,t-257,5),P(e,r-1,5),P(e,n-4,4),i=0;i<n;i++)P(e,e.bl_tree[2*S[i]+1],3);V(e,e.dyn_ltree,t-1),V(e,e.dyn_dtree,r-1)}(e,e.l_desc.max_code+1,e.d_desc.max_code+1,a+1),K(e,e.dyn_ltree,e.dyn_dtree)),W(e),n&&M(e)},r._tr_tally=function(e,t,r){return e.pending_buf[e.d_buf+2*e.last_lit]=t>>>8&255,e.pending_buf[e.d_buf+2*e.last_lit+1]=255&t,e.pending_buf[e.l_buf+e.last_lit]=255&r,e.last_lit++,0===t?e.dyn_ltree[2*r]++:(e.matches++,t--,e.dyn_ltree[2*(A[r]+u+1)]++,e.dyn_dtree[2*N(t)]++),e.last_lit===e.lit_bufsize-1},r._tr_align=function(e){P(e,2,3),L(e,m,z),function(e){16===e.bi_valid?(U(e,e.bi_buf),e.bi_buf=0,e.bi_valid=0):8<=e.bi_valid&&(e.pending_buf[e.pending++]=255&e.bi_buf,e.bi_buf>>=8,e.bi_valid-=8)}(e)}},{"../utils/common":41}],53:[function(e,t,r){"use strict";t.exports=function(){this.input=null,this.next_in=0,this.avail_in=0,this.total_in=0,this.output=null,this.next_out=0,this.avail_out=0,this.total_out=0,this.msg="",this.state=null,this.data_type=2,this.adler=0}},{}],54:[function(e,t,r){(function(e){!function(r,n){"use strict";if(!r.setImmediate){var i,s,t,a,o=1,h={},u=!1,l=r.document,e=Object.getPrototypeOf&&Object.getPrototypeOf(r);e=e&&e.setTimeout?e:r,i="[object process]"==={}.toString.call(r.process)?function(e){process.nextTick(function(){c(e)})}:function(){if(r.postMessage&&!r.importScripts){var e=!0,t=r.onmessage;return r.onmessage=function(){e=!1},r.postMessage("","*"),r.onmessage=t,e}}()?(a="setImmediate$"+Math.random()+"$",r.addEventListener?r.addEventListener("message",d,!1):r.attachEvent("onmessage",d),function(e){r.postMessage(a+e,"*")}):r.MessageChannel?((t=new MessageChannel).port1.onmessage=function(e){c(e.data)},function(e){t.port2.postMessage(e)}):l&&"onreadystatechange"in l.createElement("script")?(s=l.documentElement,function(e){var t=l.createElement("script");t.onreadystatechange=function(){c(e),t.onreadystatechange=null,s.removeChild(t),t=null},s.appendChild(t)}):function(e){setTimeout(c,0,e)},e.setImmediate=function(e){"function"!=typeof e&&(e=new Function(""+e));for(var t=new Array(arguments.length-1),r=0;r<t.length;r++)t[r]=arguments[r+1];var n={callback:e,args:t};return h[o]=n,i(o),o++},e.clearImmediate=f}function f(e){delete h[e]}function c(e){if(u)setTimeout(c,0,e);else{var t=h[e];if(t){u=!0;try{!function(e){var t=e.callback,r=e.args;switch(r.length){case 0:t();break;case 1:t(r[0]);break;case 2:t(r[0],r[1]);break;case 3:t(r[0],r[1],r[2]);break;default:t.apply(n,r)}}(t)}finally{f(e),u=!1}}}}function d(e){e.source===r&&"string"==typeof e.data&&0===e.data.indexOf(a)&&c(+e.data.slice(a.length))}}("undefined"==typeof self?void 0===e?this:e:self)}).call(this,"undefined"!=typeof global?global:"undefined"!=typeof self?self:"undefined"!=typeof window?window:{})},{}]},{},[10])(10)});
     return module.exports;
   })();
   const P = window.parent;
@@ -47,7 +47,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    * @param {'req'|'pick'|'pinned'|'inj'|'info'|'warning'|'error'} kind 日志类别或故障级别。
    * @param {string} summary 卡片右侧的简短摘要。
    * @param {string} body 事件结果或处理方式。
-   * @param {object} [diagnostic] AI 请求入口已筛选的诊断字段。
+   * @param {object} [diagnostic] AI 请求或主聊天核对入口已筛选的诊断字段。
    * @returns {void}
    */
   function recordWardrobeLog(kind, summary, body, diagnostic) {
@@ -69,6 +69,9 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    * @returns {string[]} 按排查顺序排列的纯文本行。
    */
   function wardrobeLogDetailLines(data, operation) {
+    if (data.scope === 'main-chat') {
+      return data.outcomes.map(({ source, stage, reason, code }) => `${source} · ${stage} · ${reason}（${code}）`);
+    }
     const generation = operation !== WARDROBE_MODEL_LIST_LABEL;
     const missing = '宿主未提供';
     const mode = { main: '酒馆当前连接（main）', custom: '独立 API（custom）', profile: '酒馆连接配置（profile）' };
@@ -201,16 +204,25 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const ALL_WARDROBES_SCOPE = '__all__';
   const ALL_WARDROBES_LABEL = '所有衣柜';
   const WARDROBE_GROUP_LABEL = '组合衣柜';
-  // 构建时自动同步入口头部 @version；运行时优先读取实际脚本的 @version，确保仅改发布头也能自动更新。
-  const WARDROBE_BUILD_VERSION = '2.3.6';
-  /** @returns {string} 当前运行脚本的版本号（不含前缀 V）。 */
+  // 构建时自动同步入口头部 @version；本地完整脚本读取本体头部的 @version，远程加载直接使用本体内置的构建版本号。
+  const WARDROBE_BUILD_VERSION = '2.3.8';
+  /**
+   * 解析当前运行脚本的版本号（不含前缀 V）。
+   * 仅当脚本源码包含衣柜本体标记（本地完整安装）时读取顶部 `@version`；
+   * 远程加载时直接信任本体内置的 `WARDROBE_BUILD_VERSION`，避免被外层加载器的旧名称、说明或旧 `@version` 覆盖。
+   * @returns {string} 当前运行脚本的版本号（不含前缀 V）。
+   */
   const resolveWardrobeVersion = () => {
     const matchHeader = text => /^\s*\/\/\s*@version\s+v?(\d+(?:\.\d+)+)/im.exec(text ?? '')?.[1] ?? '';
     const matchInline = text => /\bv?(\d+\.\d+(?:\.\d+)+)\b/i.exec(text ?? '')?.[1] ?? '';
     const pick = candidate => candidate && candidate !== '0.0.0' ? candidate : '';
+    const buildVersion = pick(WARDROBE_BUILD_VERSION);
+    // 已构建的脚本只在确认文本为衣柜本体源码时才采信顶部 @version，避免读取远程加载器自身残留的旧 @version。
+    const isOwnBody = text => !buildVersion || (text ?? '').includes(STORAGE_KEY);
     try {
       const scripts = typeof document !== 'undefined' ? [document.currentScript, ...(document.scripts ?? [])] : [];
       for (const el of scripts) {
+        if (!isOwnBody(el?.textContent)) continue;
         const found = pick(matchHeader(el?.textContent));
         if (found) return found;
       }
@@ -225,7 +237,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
               const nested = walk(node.scripts);
               if (nested) return nested;
             } else if (node?.type === 'script'
-              && (scriptId ? node.id === scriptId : (scriptName ? node.name === scriptName : node.content?.includes(STORAGE_KEY)))) {
+              && (scriptId ? node.id === scriptId : (scriptName ? node.name === scriptName : node.content?.includes(STORAGE_KEY)))
+              && isOwnBody(node.content)) {
               const found = pick(matchHeader(node.content));
               if (found) return found;
             }
@@ -239,6 +252,8 @@ https://github.com/nodeca/pako/blob/main/LICENSE
           } catch {}
         }
       }
+      // 远程加载时直接返回本体内置版本号，不被外层加载器的脚本名/说明里的旧版本号盖过。
+      if (buildVersion) return buildVersion;
       const meta = pick(matchInline(scriptName)) || pick(matchInline(scriptInfo));
       if (meta) return meta;
     } catch {}
@@ -617,7 +632,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    * 校验并重建单个模块，避免未知字段随文件进入草稿。
    * @param {string} key 已识别的模块键。
    * @param {unknown} value 外部提供的模块内容。
-   * @param {object} defaults 当前设置默认值，提供文本模块的固定字段。
+   * @param {object} defaults 当前设置默认值，用于补齐旧预设的隐私选项。
    * @returns {object|undefined} 新建的模块数据，格式错误时返回空值。
    */
   function readWardrobePresetModule(key, value, defaults) {
@@ -634,14 +649,15 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     }
     if (!isSettingsRecord(value)) return;
     if (key === 'send') {
-      const { wardrobeScope, position, contentType, extraApiMode, historyDepth, selectionPrompt, jailbreakPrompts } = value;
+      const { wardrobeScope, position, contentType, extraApiMode, historyDepth, jailbreakPrompts } = value;
       if (!readSettingChoice(wardrobeScope, SEND_WARDROBE_SCOPES) || !readSettingChoice(position, SEND_POSITIONS)
         || !readSettingChoice(contentType, SEND_CONTENT_TYPES) || !readSettingChoice(extraApiMode, SEND_EXTRA_API_MODES)
-        || !Number.isInteger(historyDepth) || historyDepth < 0 || typeof selectionPrompt !== 'string'
-        || !selectionPrompt.trim() || !Array.isArray(jailbreakPrompts)) return;
+        || !Number.isInteger(historyDepth) || historyDepth < 0 || !Array.isArray(jailbreakPrompts)) return;
       const prompts = readJailbreakPrompts(jailbreakPrompts);
       if (prompts.length !== jailbreakPrompts.length) return;
-      return { wardrobeScope, position, contentType, extraApiMode, historyDepth, selectionPrompt, jailbreakPrompts: prompts };
+      const selection = readSelectionPromptSettings(value, true);
+      if (!selection) return;
+      return { wardrobeScope, position, contentType, extraApiMode, historyDepth, jailbreakPrompts: prompts, ...selection };
     }
     if (key === 'privacy') {
       const {
@@ -653,12 +669,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         || !Number.isInteger(fabSize) || fabSize < FAB_SIZE_MIN || fabSize > FAB_SIZE_MAX) return;
       return { fabVisible, fabSize, fabEdgeSnap, blurR18, blurWallR18, showTags };
     }
-    const texts = {};
-    for (const field of Object.keys(defaults[key])) {
-      if (typeof value[field] !== 'string' || !value[field].trim()) return;
-      texts[field] = value[field];
-    }
-    return texts;
+    return readTemplatePromptGroups(value, key === 'roleTemplates' ? ROLE_TEMPLATE_DEFAULTS : PRESET_PROMPT_DEFAULTS, true);
   }
 
   /**
@@ -788,6 +799,44 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     for (let index = 2; names.has(candidate); ++index) candidate = name + ' (' + index + ')';
     return candidate;
   }
+  /**
+   * 为请求或一批共享操作创建时限。旧版 WebView 用控制器保留超时原因，由调用方在流程结束时清理计时器。
+   * @param {number} milliseconds 本次操作的时限，单位为毫秒。
+   * @param {AbortSignal[]} [sources] 按优先顺序传入的取消信号。
+   * @returns {{signal: AbortSignal, timeoutSignal: AbortSignal, dispose: () => void}} 请求信号、独立超时来源和清理入口。
+   */
+  function createWardrobeTimedRequest(milliseconds, sources = []) {
+    let timeoutSignal;
+    let timer;
+    if (typeof P.AbortSignal.timeout === 'function') {
+      timeoutSignal = P.AbortSignal.timeout(milliseconds);
+    } else {
+      const controller = new P.AbortController();
+      timeoutSignal = controller.signal;
+      timer = setTimeout(() => controller.abort(new P.DOMException('请求超时', 'TimeoutError')), milliseconds);
+    }
+
+    const request = sources.length
+      ? composeWardrobeAbortSignals([...sources, timeoutSignal]) : { signal: timeoutSignal };
+
+    /** 操作结束后释放合并监听和旧版环境的计时器。 @returns {void} */
+    function dispose() {
+      request.dispose?.();
+      if (timer !== undefined) clearTimeout(timer);
+    }
+
+    return { signal: request.signal, timeoutSignal, dispose };
+  }
+
+  /**
+   * 检查操作是否已中断，兼容未提供 throwIfAborted 的旧版 WebView。
+   * @param {AbortSignal} signal 要检查的操作信号。
+   * @returns {void} 已中断时抛出原始原因，供上层区分取消、超时和卸载。
+   */
+  function throwIfWardrobeAborted(signal) {
+    if (signal.aborted) throw signal.reason;
+  }
+
   /**
    * 合并取消与超时信号。旧版安卓 WebView 通过监听转发首次中断的原因。
    * @param {AbortSignal[]} sources 可中断本次操作的信号，已中断时按传入顺序取第一个。
@@ -937,7 +986,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    * @returns {Promise<Blob>} 外链返回的原始字节及响应媒体类型。
    */
   const readLinkedImage = async url => {
-    const { signal, dispose } = composeWardrobeAbortSignals([listeners.signal, P.AbortSignal.timeout(12000)]);
+    const { signal, dispose } = createWardrobeTimedRequest(12000, [listeners.signal]);
     try {
       const response = await P.fetch(url, { signal, referrerPolicy: 'no-referrer' });
       if (!response.ok) throw Error('外链请求失败 (HTTP ' + response.status + ')');
@@ -947,7 +996,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       if (error.name === 'TypeError') throw Error('外链网络错误或 CORS 拦截', { cause: error });
       throw error;
     } finally {
-      dispose?.();
+      dispose();
     }
   };
 
@@ -963,7 +1012,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     const folder = (folderName ?? '').replace(UNSAFE_FOLDER_CHARS, '_').replace(/^[\s.]+|[\s.]+$/g, '');
     const ch_name = folder && !RESERVED_FOLDER_NAME.test(folder) ? folder : '默认主衣柜';
     const dataUrl = await readImageDataUrl(blob);
-    listeners.signal.throwIfAborted();
+    throwIfWardrobeAborted(listeners.signal);
     // 上传发出后保留响应读取，脚本卸载时仍可取得路径回收未提交的图片。
     const response = await P.fetch('/api/images/upload', {
       method: 'POST', headers: getRequestHeaders(),
@@ -1009,19 +1058,26 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    */
   const deleteServerImage = async (path, references, signal) => {
     if (!path?.startsWith(USER_IMAGE_ROOT) || (references ?? referencedImagePaths()).has(path)) return true;
+    let request;
     try {
+      if (!signal) request = createWardrobeTimedRequest(12000);
       const response = await P.fetch('/api/images/delete', {
         method: 'POST', headers: getRequestHeaders(), body: JSON.stringify({ path: path.slice(1) }),
-        signal: signal ?? P.AbortSignal.timeout(12000),
+        signal: signal ?? request.signal,
       });
-      if (!response.ok) throw Error('HTTP ' + response.status + '：' + await response.text());
-      return true;
+      if (response.ok) return true;
+      const body = await response.text();
+      // 酒馆明确确认文件不存在时已达到清理目的。只认该响应，避免将接口不可用的 404 当成成功。
+      if (response.status === 404 && body.trim() === 'File not found') return true;
+      throw Error('HTTP ' + response.status + '：' + body);
     } catch (error) {
       if (!listeners.signal.aborted) {
         recordWardrobeLog('warning', '图片清理', '无法删除已无引用的图片文件。');
         console.warn('[甄心甄意·衣柜] 图片清理失败', path, error);
       }
       return false;
+    } finally {
+      request?.dispose();
     }
   };
 
@@ -1038,17 +1094,25 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   };
 
   /**
-   * 将服务端图片转为可移植的 Data URL，重复检查默认读取原始字节。
+   * 读取备份用的图片字节，ZIP 可直接打包，开启压缩时只修改导出副本。
    * @param {string} ref 设置中保存的原始路径。
    * @param {boolean} [compress] 本次导出是否尝试压缩图片。
-   * @returns {Promise<string>} 可写入备份的图片数据。
+   * @returns {Promise<Blob>} 原图或体积更小的压缩副本。
    */
-  const readBackupImage = async (ref, compress = false) => {
+  const readBackupImageBlob = async (ref, compress = false) => {
     const response = await P.fetch(imageUrl(ref), { signal: listeners.signal });
     if (!response.ok) throw Error('读取备份图片失败 (HTTP ' + response.status + ')');
     const blob = await response.blob();
-    return readImageDataUrl(compress ? await compressBackupImage(blob) : blob);
+    return compress ? compressBackupImage(blob) : blob;
   };
+
+  /**
+   * 将图片转为旧版 JSON 所需的 Data URL，查重时默认读取原始字节。
+   * @param {string} ref 设置中保存的原始路径。
+   * @param {boolean} [compress] 本次导出是否尝试压缩图片。
+   * @returns {Promise<string>} 内联图片数据。
+   */
+  const readBackupImage = async (ref, compress) => readImageDataUrl(await readBackupImageBlob(ref, compress));
   const LEGACY_WARDROBE_PATH = '/user/files/zhenxin.wardrobe.v1.json';
   const LEGACY_IMAGE_AUTHORITY = /^https?:\/\/[^/?#]+/i;
   const INVALID_LEGACY_IMAGE_SEGMENT = /[/\\\x00-\x1f\x7f]/;
@@ -1193,7 +1257,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   async function restoreLegacyWardrobe({ extensionSettings, saveSettingsDebounced }, signal) {
     let request;
     try {
-      request = composeWardrobeAbortSignals([signal, P.AbortSignal.timeout(12000)]);
+      request = createWardrobeTimedRequest(12000, [signal]);
       const response = await P.fetch(LEGACY_WARDROBE_PATH, {
         cache: 'no-store', redirect: 'error', signal: request.signal,
       });
@@ -1211,7 +1275,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       recordWardrobeLog('warning', '恢复旧衣柜', '无法自动恢复旧衣柜，原存档已保留。下次打开空库时会重试。');
       console.warn('[甄心甄意·衣柜] 无法自动恢复旧衣柜', error);
     } finally {
-      request?.dispose?.();
+      request?.dispose();
     }
   }
 
@@ -1227,14 +1291,114 @@ https://github.com/nodeca/pako/blob/main/LICENSE
     if (listeners.signal.aborted) return;
   }
 
-  const LEGACY_WARDROBE_REPLY_TOKENS = 65535;
   const API_PRESET_PROTOCOLS = new Set(['openai', 'tavern', 'tavern_preset']);
   const OBJECT_CONSTRUCTOR_SOURCE = Function.prototype.toString.call(Object);
   const PREVIOUS_DEFAULT_OUTFIT_DESCRIPTION_PROMPT = '请根据提供的整套服饰参考图与单品信息，生成一段自然流畅、适合写入酒馆世界书的整体穿搭状态描写。';
   const PREVIOUS_DEFAULT_ITEM_DESCRIPTION_PROMPT = '请详细描述这件服饰的款式剪裁、材质纹理、配色细节与穿戴效果，用于角色状态描写。';
+  // 在此按发布顺序定义内置选衣提示词，稳定 ID 用于补齐旧存档和保留已选版本。
+  // 文本只定义穿戴同步和筛选偏好，返回格式由额外选装请求统一提供。
+  const SELECTION_PROMPT_2_ID = 'selection-v2';
+  const BUILTIN_SELECTION_PROMPTS = [
+    { id: 'selection-default', text: `先同步正文中已经实际发生的穿脱。是否需要换装，以同步后的穿戴、本轮输入和剧情中的实际换装时机为准。需要换装时，从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用，只需更换一个部位时选对应单品。没有合理换装时机或合适候选时，保持现有穿戴。
+
+候选的 rating 表示服装本身的性质。SFW 是常规服饰，R-15 是有明显内衣化或成人化设计的服饰，R-18 是露出或透视程度达到更高分级的服饰，无表示尚未标注。分级只用于选衣，剧情走向由当前情境和用户输入决定。
+
+A 档 · 公共或日常。上学、上班、会议、购物、运动、旅行或家人及其他无关第三方在场时，选择适合活动的常规服饰。候选限于 SFW 和有充分依据判断为常规服饰的未标注卡。
+B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或与亲近的人相处时，同时考虑 SFW 和适合该场合的 R-15。按实际着装环境和角色风格选最合适的款式。同样是约会，公共餐厅也有它自己的着装要求。R-18 留给 C 档。
+C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境，或用户明确提出相应且适合当前场景的穿搭要求时，优先选择合适的 R-15 或 R-18，两者按场景用途和角色风格比较。普通睡觉、休息等活动按其实际用途选衣。没有合适的较高分级候选时，可以选合适的 SFW。
+未标注。根据可用的描述判断服装结构及用途，并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时，优先比较场景适配度更明确的候选。临时判断只用于当轮选择，保持卡片原分级。` },
+    { id: SELECTION_PROMPT_2_ID, text: `【第一步 · 同步】
+先把正文中已经实际发生的穿、脱、换、损坏、弄湿等变化同步到当前穿戴状态,按部位记录(上装、下装、内衣、外套、鞋袜、配饰等)。同步后的状态是本轮判断的起点。
+
+【第二步 · 读取当前场景】
+从正文和本轮输入中提取:地点、时间段、活动、天气与季节、在场人物(亲近的人、家人、无关第三方)、剧情事件,以及用户是否提出了穿搭要求。
+
+【第三步 · 判断是否换装】
+把同步后的穿戴和当前场景逐项比对。出现以下任一情况，就应该换装或调整穿戴（注意：仅限于口头讨论、回忆或尚未开始实施的未来计划，如“明天去海边”，不触发换装）：
+
+1. 场景切换：从家到学校、公司、商场、餐厅、酒吧、旅行目的地等，地点或场合的着装要求变了。
+2. 活动切换：运动、洗澡、睡觉、做饭、出席正式场合、约会、进入亲密情境等。
+3. 时间推进：起床、出门前、回家后、洗完澡后、睡前、跨天、明显的时间跳跃。昨天的穿着不应原样带到第二天，除非剧情有理由。
+4. 天气或季节与现有穿着不符：太热、太冷、下雨、下雪。
+5. 现有衣物无法继续穿着：湿透、弄脏、破损。
+6. 角色或剧情准备需要：如精心准备约会、受邀参加晚宴、想给对方惊喜等。
+7. 用户明确提出了穿搭要求。
+
+以下情况保持现有穿戴（不换装）：
+- 现有穿戴适合当前场景、活动、天气和在场人物，且本轮没有上述触发情况；
+- 虽即将切换场景，但本轮仍处于同一连续剧情的短暂动作或对话过渡中，尚未到达换装时机；
+- 因洗浴、居家放松或亲密互动而有意脱下衣物时，保持脱下后的状态即可，不要强行补穿新衣，直到进入下一个需要穿衣的情境再换。
+
+不要因为「剧情没有写到换衣服」就默认不换。时间跳跃、场景转换、回家、起床、洗漱后，本身就是自然的换装时机，可以视为换装已在场景之间完成。
+
+【换装的节制】
+- 同一场景、同一活动内不要无故反复换装，不要在紧张的对话或动作中途突然换一身。
+- 只需局部调整（如加外套、脱外套、换鞋、取下围巾）时，仅增减或更换对应单品，不必整套更换。
+- 需要换装但候选中没有完美匹配的，在符合当前分级的候选中取最接近的，不要因此退回不换。
+
+【第四步 · 选衣】
+需要换装时,从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用,只需更换一个部位时选对应单品。
+
+候选的 rating 表示服装本身的性质。SFW 是常规服饰,R-15 是有明显内衣化或成人化设计的服饰,R-18 是露出或透视程度达到更高分级的服饰,无表示尚未标注。分级只用于选衣,剧情走向由当前情境和用户输入决定。
+
+A 档 · 公共或日常。上学、上班、会议、购物、运动、旅行或家人及其他无关第三方在场时,选择适合活动的常规服饰。候选限于 SFW 和有充分依据判断为常规服饰的未标注卡。
+
+B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或与亲近的人相处时,同时考虑 SFW 和适合该场合的 R-15。按实际着装环境和角色风格选最合适的款式。同样是约会,公共餐厅也有它自己的着装要求。R-18 留给 C 档。
+
+C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境,或用户明确提出相应且适合当前场景的穿搭要求时,优先选择合适的 R-15 或 R-18,两者按场景用途和角色风格比较。普通睡觉、休息等活动按其实际用途选衣。没有合适的较高分级候选时,可以选合适的 SFW。
+
+未标注。根据可用的描述判断服装结构及用途,并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时,优先比较场景适配度更明确的候选。临时判断只用于当轮选择,保持卡片原分级。` },
+  ];
+  // 每个字段的首条内置文案接收旧文本。要发布更多内置版本，在对应列表末尾追加独立 ID。
+  const DEFAULT_TEMPLATE_PROMPT_ID = 'template-default';
+  const ROLE_TEMPLATE_PROMPT_2_ID = 'role-template-v2';
+  const ROLE_TEMPLATE_DEFAULTS_VERSION = 2;
+  const OUTFIT_DESCRIPTION_PROMPT_2_ID = 'outfit-description-v2';
+  const ITEM_DESCRIPTION_PROMPT_2_ID = 'item-description-v2';
+  // 四种穿搭文字模板共用同一条描写要求，避免不同人物或模式的规则出现差异。
+  const ROLE_TEMPLATE_PROMPT_2_RULES = '（禁止编造以上之外的服装。根据场景标签匹配穿搭，若回复中出现场景转换则对应切换穿搭。严禁集中罗列服装信息，服装细节必须分散融入动作、触感、环境互动中，每次只带出一两个细节。）';
+  // 两个图片模板的参考范围和描写规则相同，使用同一份正文保持一致。
+  const ROLE_IMAGE_PROMPT_2_RULES = '仅参考服装与配饰，忽略图中人物的身份、面容、发型、身材、姿势和背景，不改变角色原有外貌。禁止编造服装及看不到的细节。严禁集中罗列服装信息，服装细节分散融入动作、触感和环境互动，每次只带出一两个细节。';
+  const ROLE_TEMPLATE_DEFAULTS = {
+    userSingle: [
+      { id: DEFAULT_TEMPLATE_PROMPT_ID, text: '{{user}} 当前穿着「{{name}}」：{{description}}' },
+      { id: ROLE_TEMPLATE_PROMPT_2_ID, text: `{{user}} 当前穿着「{{name}}」：{{description}}\n${ROLE_TEMPLATE_PROMPT_2_RULES}` },
+    ],
+    // 指定选装遇到少量同分备选时使用衣柜模板，明确多条点名仍分别用单套模板。
+    userWardrobe: [
+      { id: DEFAULT_TEMPLATE_PROMPT_ID, text: '{{user}} 的可选穿搭：\n{{wardrobe}}' },
+      { id: ROLE_TEMPLATE_PROMPT_2_ID, text: `{{user}} 的可选穿搭：\n{{wardrobe}}\n${ROLE_TEMPLATE_PROMPT_2_RULES}` },
+    ],
+    charSingle: [
+      { id: DEFAULT_TEMPLATE_PROMPT_ID, text: '{{charName}} 当前穿着「{{name}}」：{{description}}' },
+      { id: ROLE_TEMPLATE_PROMPT_2_ID, text: `{{charName}} 当前穿着「{{name}}」：{{description}}\n${ROLE_TEMPLATE_PROMPT_2_RULES}` },
+    ],
+    charWardrobe: [
+      { id: DEFAULT_TEMPLATE_PROMPT_ID, text: '{{charName}} 的可选穿搭：\n{{wardrobe}}' },
+      { id: ROLE_TEMPLATE_PROMPT_2_ID, text: `{{charName}} 的可选穿搭：\n{{wardrobe}}\n${ROLE_TEMPLATE_PROMPT_2_RULES}` },
+    ],
+    imageSingle: [
+      { id: DEFAULT_TEMPLATE_PROMPT_ID, text: '{{wearer}} 的服饰参考图「{{name}}」' },
+      { id: ROLE_TEMPLATE_PROMPT_2_ID, text: `{{wearer}} 的可选服装参考图：{{name}}。图片对应候选清单中的图号，${ROLE_IMAGE_PROMPT_2_RULES}` },
+    ],
+    imageWardrobe: [
+      { id: DEFAULT_TEMPLATE_PROMPT_ID, text: '{{wearer}} 的可选穿搭参考图（共 {{count}} 件）' },
+      { id: ROLE_TEMPLATE_PROMPT_2_ID, text: `{{wearer}} 的可选衣柜，共 {{count}} 条候选：{{name}}。图片与成员对应关系见候选清单，按一身穿搭选用；仅在合理换装机会调整。${ROLE_IMAGE_PROMPT_2_RULES}` },
+    ],
+  };
 
   /**
-   * 用户保存的单条选衣提示配置，ID 在编辑、启停和删除时定位同一个条目。
+   * 可切换的一条提示词，序号取决于它在当前字段列表中的位置。
+   * @typedef {{id: string, text: string}} PromptEntry
+   */
+
+  /**
+   * 一个文本框的全部提示词及已选条目。
+   * @typedef {{prompts: PromptEntry[], activeId: string}} PromptGroup
+   */
+
+  /**
+   * 用户保存的单条破限词配置，ID 在编辑、启停和删除时定位同一个条目。
    * @typedef {object} JailbreakPrompt
    * @property {string} id 条目的稳定标识。
    * @property {string} title 列表中用于辨认条目的标题。
@@ -1245,14 +1409,14 @@ https://github.com/nodeca/pako/blob/main/LICENSE
    */
 
   /**
-   * 为新建预设和存档缺值提供默认参数，已有的有效温度由存档读入。
+   * 为新建预设和存档缺值提供统一默认参数，存档中的有效参数优先。
    * @returns {object} 一份独立的 API 预设。
    */
   function createDefaultApiPreset() {
     return {
       id: 'preset-default', name: '默认 API 预设', protocol: 'openai', tavernPresetName: '',
       baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini',
-      temperature: 0.2, maxTokens: 4096, contextLength: 2000000, timeoutSec: 300,
+      temperature: 0.2, maxTokens: 65535, contextLength: 2000000, timeoutSec: 300,
     };
   }
 
@@ -1269,32 +1433,12 @@ https://github.com/nodeca/pako/blob/main/LICENSE
         // 默认沿用当前衣柜范围，跨衣柜发送由用户在设置中选择。
         wardrobeScope: 'current',
         position: 'user_end', contentType: 'text', jailbreakPrompts: [], extraApiMode: 'off', historyDepth: 2,
-        // 选衣提示词只定义穿戴同步和筛选偏好，返回格式由额外选装请求统一提供。
-        selectionPrompt: `先同步正文中已经实际发生的穿脱。是否需要换装，以同步后的穿戴、本轮输入和剧情中的实际换装时机为准。需要换装时，从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用，只需更换一个部位时选对应单品。没有合理换装时机或合适候选时，保持现有穿戴。
-
-候选的 rating 表示服装本身的性质。SFW 是常规服饰，R-15 是有明显内衣化或成人化设计的服饰，R-18 是露出或透视程度达到更高分级的服饰，无表示尚未标注。分级只用于选衣，剧情走向由当前情境和用户输入决定。
-
-A 档 · 公共或日常。上学、上班、会议、购物、运动、旅行或家人及其他无关第三方在场时，选择适合活动的常规服饰。候选限于 SFW 和有充分依据判断为常规服饰的未标注卡。
-B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或与亲近的人相处时，同时考虑 SFW 和适合该场合的 R-15。按实际着装环境和角色风格选最合适的款式。同样是约会，公共餐厅也有它自己的着装要求。R-18 留给 C 档。
-C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境，或用户明确提出相应且适合当前场景的穿搭要求时，优先选择合适的 R-15 或 R-18，两者按场景用途和角色风格比较。普通睡觉、休息等活动按其实际用途选衣。没有合适的较高分级候选时，可以选合适的 SFW。
-未标注。根据可用的描述判断服装结构及用途，并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时，优先比较场景适配度更明确的候选。临时判断只用于当轮选择，保持卡片原分级。`,
+        ...readSelectionPromptSettings({}),
       },
       storyTags: [{ start: '<2>', end: '</2>' }],
-      roleTemplates: {
-        userSingle: '{{user}} 当前穿着「{{name}}」：{{description}}',
-        // 指定选装遇到少量同分备选时使用衣柜模板，明确多条点名仍分别用单套模板。
-        userWardrobe: '{{user}} 的可选穿搭：\n{{wardrobe}}',
-        charSingle: '{{charName}} 当前穿着「{{name}}」：{{description}}',
-        charWardrobe: '{{charName}} 的可选穿搭：\n{{wardrobe}}',
-        imageSingle: '{{wearer}} 的服饰参考图「{{name}}」',
-        imageWardrobe: '{{wearer}} 的可选穿搭参考图（共 {{count}} 件）',
-      },
-      presetPrompts: {
-        outfitDescription: DEFAULT_OUTFIT_DESCRIPTION_PROMPT,
-        itemDescription: DEFAULT_ITEM_DESCRIPTION_PROMPT,
-        mossDescription: '请提取该服饰的核心视觉元素，生成适合 MOSS 生图模型的中文提示词。',
-        novelDescription: 'Extract visual clothing attributes from the garment and output comma-separated English Danbooru/NovelAI tags.',
-      },
+      roleTemplates: readTemplatePromptGroups(undefined, ROLE_TEMPLATE_DEFAULTS),
+      roleTemplateDefaultsVersion: ROLE_TEMPLATE_DEFAULTS_VERSION,
+      presetPrompts: readTemplatePromptGroups(undefined, PRESET_PROMPT_DEFAULTS),
       privacy: { fabVisible: true, fabSize: 44, fabImage: '', fabEdgeSnap: true, blurR18: true, blurWallR18: false, showTags: true },
       theme: { activeId: DARK_THEME.id, custom: [] },
       wardrobePresets: [],
@@ -1337,6 +1481,145 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
   }
 
   /**
+   * 迁移旧单条文本，保留已存编号顺序，在末尾补齐缺少的内置条目。
+   * @param {unknown} raw 旧文本或带列表与选择的外部记录。
+   * @param {PromptEntry[]} builtins 按发布顺序排列的内置条目。
+   * @param {object} [options] 预设校验和旧格式兼容规则。
+   * @param {boolean} [options.strict] 预设导入拒绝无效条目及断开的选择。
+   * @param {boolean} [options.allowBlankBuiltin] 普通模板存档沿用允许空白内置文本的旧行为。
+   * @param {unknown} [options.legacyText] 额外选衣的旧独立文本字段。
+   * @param {string} [options.defaultActiveId] 缺少有效选择时选中的内置条目，旧单条文本仍使用原编号。
+   * @returns {PromptGroup|undefined} 可直接使用的提示词组，预设格式无效时返回空值。
+   */
+  function readPromptGroup(raw, builtins, { strict = false, allowBlankBuiltin = false, legacyText, defaultActiveId } = {}) {
+    const { prompts: entries, activeId } = isSettingsRecord(raw) ? raw : {};
+    const prompts = [];
+    const ids = new Set();
+    const builtinIds = new Set(builtins.map(({ id }) => id));
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        if (isSettingsRecord(entry) && typeof entry.id === 'string' && entry.id.trim() && !ids.has(entry.id)
+          && typeof entry.text === 'string' && (entry.text.trim() || allowBlankBuiltin && builtinIds.has(entry.id))) {
+          prompts.push({ id: entry.id, text: entry.text });
+          ids.add(entry.id);
+        } else if (strict) return;
+      }
+      if (strict && !ids.has(activeId)) return;
+    } else if (strict && (typeof raw !== 'string' || !raw.trim())) return;
+
+    const text = typeof raw === 'string' ? raw : legacyText;
+    if (!prompts.length && typeof text === 'string' && (text.trim() || allowBlankBuiltin)) {
+      const { id } = builtins[0];
+      prompts.push({ id, text });
+      ids.add(id);
+    }
+    for (const prompt of builtins) {
+      if (!ids.has(prompt.id)) prompts.push({ ...prompt });
+    }
+    // 旧单条文本承载用户当前的正文。其他无有效选择的存档可以采用新默认值。
+    const fallback = typeof raw === 'string' ? prompts[0].id : defaultActiveId ?? prompts[0].id;
+    return { prompts, activeId: ids.has(activeId) ? activeId : fallback };
+  }
+
+  /**
+   * 固定内置选衣提示词的前两个编号，并让旧设置中的未改原版切换到 2 号。
+   * @param {object} send 外部存档或预设的发送内容模块。
+   * @param {boolean} [strict] 是否按预设导入规则校验。
+   * @returns {{selectionPrompts: PromptEntry[], activeSelectionPromptId: string}|undefined} 可直接并入发送设置的字段。
+   */
+  function readSelectionPromptSettings(send, strict = false) {
+    const { selectionPrompt: legacyText, selectionPrompts: prompts, activeSelectionPromptId: activeId } = send;
+    const raw = Array.isArray(prompts) || (strict && (prompts !== undefined || activeId !== undefined))
+      ? { prompts, activeId } : legacyText;
+    const group = readPromptGroup(raw, BUILTIN_SELECTION_PROMPTS, { strict, legacyText });
+    if (!group) return;
+
+    const [original] = BUILTIN_SELECTION_PROMPTS;
+    const first = group.prompts.find(({ id }) => id === original.id);
+    const second = group.prompts.find(({ id }) => id === SELECTION_PROMPT_2_ID);
+    const selectionPrompts = [first, second, ...group.prompts.filter(entry => entry !== first && entry !== second)];
+    // 2 号已保存在列表中时，选中 1 号表示用户已主动选择过版本。
+    const savedSecond = Array.isArray(prompts) && prompts.some(entry => entry?.id === second.id
+      && typeof entry.text === 'string' && entry.text.trim());
+    const useNewDefault = !strict && !savedSecond && group.activeId === first.id && first.text === original.text;
+    return { selectionPrompts, activeSelectionPromptId: useNewDefault ? second.id : group.activeId };
+  }
+
+  /**
+   * 固定结构化描述的两个内置编号，并在首次读入旧默认设置时改选 2 号。
+   * @param {PromptGroup} group 已完成通用校验并补齐内置条目的分组。
+   * @param {unknown} raw 补齐之前的存档或预设字段，用于识别旧设置。
+   * @param {PromptEntry[]} builtins 按编号排列的内置条目。
+   * @param {'outfitDescription'|'itemDescription'} key 结构化描述字段名，用于识别旧版原文。
+   * @param {boolean} strict 是否读入需要保留原选择的自建预设。
+   * @returns {void}
+   */
+  function orderDescriptionPrompts(group, raw, builtins, key, strict) {
+    const [firstDefault, secondDefault] = builtins;
+    const first = group.prompts.find(({ id }) => id === firstDefault.id);
+    const second = group.prompts.find(({ id }) => id === secondDefault.id);
+    group.prompts = [first, second, ...group.prompts.filter(entry => entry !== first && entry !== second)];
+    const outfit = key === 'outfitDescription';
+    // 只升级完全一致的旧版 2 号，保留用户修改过的正文。
+    const previousSecond = outfit
+      ? PREVIOUS_OUTFIT_DESCRIPTION_PROMPTS_2.includes(second.text)
+      : second.text === PREVIOUS_ITEM_DESCRIPTION_PROMPT_2;
+    if (previousSecond) second.text = secondDefault.text;
+    if (strict) return;
+
+    const originalText = first.text === firstDefault.text || (outfit
+      ? first.text === PREVIOUS_DEFAULT_OUTFIT_DESCRIPTION_PROMPT || first.text === FIXED_SLOT_OUTFIT_DESCRIPTION_PROMPT
+      : first.text === PREVIOUS_DEFAULT_ITEM_DESCRIPTION_PROMPT);
+    if (!originalText) return;
+    first.text = firstDefault.text;
+    // 已随列表保存 2 号时，选中 1 号属于用户的选择，后续读档照常保留。
+    const savedSecond = Array.isArray(raw?.prompts)
+      && raw.prompts.some(entry => entry?.id === second.id && typeof entry.text === 'string');
+    if (group.activeId === first.id && !savedSecond) group.activeId = second.id;
+  }
+
+  /**
+   * 按已知字段重建各自的提示词组并固定内置版本的编号，旧设置里的空白模板仍保留到用户主动保存。
+   * @param {unknown} raw 存档或衣柜预设中的模板模块。
+   * @param {Record<string, PromptEntry[]>} defaults 各字段的内置提示词列表。
+   * @param {boolean} [strict] 是否拒绝缺失字段和无效的提示词组。
+   * @param {boolean} [upgradeRoleDefaults] 是否首次升级当前设置中仍选中的角色模板原版 1 号。
+   * @returns {Record<string, PromptGroup>|undefined} 可直接回填各模板编辑器的分组。
+   */
+  function readTemplatePromptGroups(raw, defaults, strict = false, upgradeRoleDefaults = false) {
+    const fields = isSettingsRecord(raw) ? raw : {};
+    const groups = {};
+    for (const [key, builtins] of Object.entries(defaults)) {
+      const roleSecond = builtins[1]?.id === ROLE_TEMPLATE_PROMPT_2_ID;
+      const group = readPromptGroup(fields[key], builtins, {
+        strict, allowBlankBuiltin: !strict, defaultActiveId: roleSecond ? ROLE_TEMPLATE_PROMPT_2_ID : undefined,
+      });
+      if (!group) return;
+      if (key === 'outfitDescription' || key === 'itemDescription') {
+        orderDescriptionPrompts(group, fields[key], builtins, key, strict);
+      } else if (roleSecond) {
+        // 界面按位置编号。旧自定义项依次顺延，已选项仍由原 ID 定位。
+        const first = group.prompts.find(({ id }) => id === DEFAULT_TEMPLATE_PROMPT_ID);
+        const second = group.prompts.find(({ id }) => id === ROLE_TEMPLATE_PROMPT_2_ID);
+        group.prompts = [first, second, ...group.prompts.filter(entry => entry !== first && entry !== second)];
+        // 四个文字字段过去已内置 2 号，需按设置版本区分旧默认与升级后保存的选择。
+        if (upgradeRoleDefaults && group.activeId === first.id && first.text === builtins[0].text) group.activeId = second.id;
+      }
+      groups[key] = group;
+    }
+    return groups;
+  }
+
+  /**
+   * 取入口已确认有效的当前选择，供模板渲染和请求组装使用。
+   * @param {PromptGroup} group 最近一次保存的提示词组。
+   * @returns {string} 当前选中的原始文本。
+   */
+  function activePromptText({ prompts, activeId }) {
+    return prompts.find(({ id }) => id === activeId).text;
+  }
+
+  /**
    * 从存档读取可编辑的破限词，保留首个有效 ID 和条目的原有顺序。
    * @param {unknown} raw 存档提供的条目数组。
    * @returns {JailbreakPrompt[]} 已校验的提示词条目。
@@ -1357,18 +1640,6 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
       prompts.push({ id, title: title.trim(), role, position, content, enabled });
     }
     return prompts;
-  }
-
-  /**
-   * 以默认文本定义字段白名单，保留用户已保存的空白与换行。
-   * @param {unknown} raw 来自存档的模板组。
-   * @param {object} defaults 默认文本及其字段名。
-   * @returns {object} 补齐文本的模板组。
-   */
-  function readSettingTexts(raw, defaults) {
-    if (!isSettingsRecord(raw)) return defaults;
-    for (const [key, value] of Object.entries(defaults)) defaults[key] = readSettingValue(raw[key], value);
-    return defaults;
   }
 
   /**
@@ -1420,8 +1691,7 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
         apiKey: readSettingValue(apiKey, fallback.apiKey),
         model: readSettingValue(model, fallback.model),
         temperature: Number.isFinite(temperature) ? Math.min(2, Math.max(0, temperature)) : fallback.temperature,
-        // 旧存档缺值仍按历史规则读取，新建预设单独使用新的起始值。
-        maxTokens: Number.isInteger(maxTokens) && maxTokens >= 1 ? maxTokens : LEGACY_WARDROBE_REPLY_TOKENS,
+        maxTokens: Number.isInteger(maxTokens) && maxTokens >= 1 ? maxTokens : fallback.maxTokens,
         // 上下文长度作为预设配置保存，使用可精确往返存档的正整数。
         contextLength: Number.isSafeInteger(contextLength) && contextLength > 0 ? contextLength : fallback.contextLength,
         timeoutSec: Number.isInteger(timeoutSec) && timeoutSec >= 1 && timeoutSec <= 600 ? timeoutSec : fallback.timeoutSec,
@@ -1560,15 +1830,7 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
         if (isSettingsRecord(row)) storyTags.push({ start: readStoryTagText(row.start), end: readStoryTagText(row.end) });
       }
     }
-    const presetPrompts = readSettingTexts(raw.presetPrompts, defaults.presetPrompts);
-    // 设置会保存内置文案，精确匹配旧默认值，以保留用户自定义内容。
-    if (presetPrompts.outfitDescription === PREVIOUS_DEFAULT_OUTFIT_DESCRIPTION_PROMPT
-      || presetPrompts.outfitDescription === FIXED_SLOT_OUTFIT_DESCRIPTION_PROMPT) {
-      presetPrompts.outfitDescription = DEFAULT_OUTFIT_DESCRIPTION_PROMPT;
-    }
-    if (presetPrompts.itemDescription === PREVIOUS_DEFAULT_ITEM_DESCRIPTION_PROMPT) {
-      presetPrompts.itemDescription = DEFAULT_ITEM_DESCRIPTION_PROMPT;
-    }
+    const presetPrompts = readTemplatePromptGroups(raw.presetPrompts, PRESET_PROMPT_DEFAULTS);
     return {
       apiPresets,
       sceneBindings: {
@@ -1582,10 +1844,12 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
         jailbreakPrompts: readJailbreakPrompts(send.jailbreakPrompts),
         extraApiMode: readSettingChoice(send.extraApiMode, SEND_EXTRA_API_MODES, defaults.send.extraApiMode),
         historyDepth: Number.isInteger(send.historyDepth) && send.historyDepth >= 0 ? send.historyDepth : defaults.send.historyDepth,
-        selectionPrompt: readSettingValue(send.selectionPrompt, defaults.send.selectionPrompt),
+        ...readSelectionPromptSettings(send),
       },
       storyTags,
-      roleTemplates: readSettingTexts(raw.roleTemplates, defaults.roleTemplates),
+      roleTemplates: readTemplatePromptGroups(raw.roleTemplates, ROLE_TEMPLATE_DEFAULTS, false,
+        raw.roleTemplateDefaultsVersion !== ROLE_TEMPLATE_DEFAULTS_VERSION),
+      roleTemplateDefaultsVersion: ROLE_TEMPLATE_DEFAULTS_VERSION,
       presetPrompts,
       privacy: {
         fabVisible: readSettingValue(privacy.fabVisible, defaults.privacy.fabVisible),
@@ -2494,6 +2758,520 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   "prompt": "烟黑色半透明丝袜，紧身贴合，纯色袜身采用细密均匀的薄织结构，呈柔和光泽，无网眼、印花、刺绣或附加装饰。"
 }`;
 
+  const PREVIOUS_OUTFIT_DESCRIPTION_CATEGORY_RULE = '服装类别，简短中文，如「日常便装」「制服」「礼服」「战斗服」「和风服饰」。';
+  // 固定旧分类规则的原文，后续改动分类清单时仍能识别保存过的 2 号。
+  const PREVIOUS_REGISTERED_OUTFIT_CATEGORY_RULE = '服装类别。提供「可用分类」时，从中选一个最贴合的完整名称。'
+    + '未提供「可用分类」时，从「日常便装」、「正装礼服」、「职业制服」、「居家睡衣」、「鞋履袜品」、「配饰小物」中选一个。'
+    + '没有合适分类时填「待整理」。';
+  const PREVIOUS_OUTFIT_DESCRIPTION_PROMPT_2 = `你是一位拥有丰富经验的服装概念设计师、服装结构设计师及人工智能绘画提示词专家。
+
+请对我上传的服装参考图片进行深度视觉分析，反向推导其设计语言，提取出该服装的完整结构档案与一段可直接用于生图的服装描述词，并按第二节规定的 JSON 格式输出。
+
+你的任务是撰写服装档案与服装描述词，而不是直接生成图片。
+
+### 一、服装分析与设计还原
+
+深入分析参考图片中的全部服装设计信息，包括但不限于：
+
+- 服装主题、设计风格、文化元素与整体风格。
+- 整体廓形、版型结构、剪裁方式、轮廓比例与层次关系。
+- 领口、肩部、袖口、胸襟、腰部、下摆、裙摆及开衩结构。
+- 服装主色、辅助色、点缀色及色彩分布。
+- 面料类型、材质、织物纹理、光泽度、透明度、垂坠感、厚度与质感。
+- 刺绣、印花、蕾丝、花纹、滚边、缝线及装饰工艺。
+- 纽扣、拉链、系带、搭扣及各部件连接方式。
+- 鞋履、头饰、腰饰、颈饰及其他独立配件。
+- 服装各组件之间的连接方式与穿戴关系。
+
+剥离参考图片中的人物身份、面部特征、发型、动作、姿势、场景、背景及文字水印，仅提取服装本体及其相关配饰。
+
+最大程度保留原始服装的设计特征，不擅自改变款式，不随意增加参考图中不存在的服装元素，不进行无关的二次创作。对于参考图中无法观察到的背面、侧面及遮挡结构，依据现有设计语言直接补全，不加任何括号、标记或「推导」字样。
+
+【多图情况】
+我可能上传 1 张或多张图片。
+- 所有图片默认视为同一套服装的参考（不同角度、局部特写、背面等），综合各图信息合并成一份档案，互相补充，只输出一个 JSON。
+- 多图之间信息冲突时，以更清晰、更完整展示服装的那张为准。
+- 图片中与服装无关的内容（人物、背景、文字、版式排版、水印等）一律忽略，不写入任何字段。
+- 某个部位在所有图片中都看不到时，按现有设计语言直接补全。
+
+### 二、输出格式（最高优先级，必须严格遵守）
+
+【整体要求】
+最终回复只能是一个合法的 JSON 对象。第一个字符必须是 {，最后一个字符必须是 }。不得在 JSON 之外输出任何文字、解释、分析过程、标题，也不得使用代码块标记。不得输出英文版本（字段名及 rating 的固定取值除外）。不得保留任何待填写的占位符。
+
+【排版要求】
+JSON 必须格式化输出，排版与第三节示例完全一致：
+- 左花括号和右花括号各占一行。
+- 每个字段独占一行，统一缩进 2 个空格。
+- 字段之间用逗号加换行分隔，最后一个字段后面不加逗号。
+- tags 数组写在同一行，如 ["通勤", "挂脖", "丝袜"]，逗号后留一个空格。
+- 每个字符串值的内容必须在同一行内写完，不得在字符串内部换行。
+- 字符串内部不得使用英文双引号，需要引用时用中文引号「」。
+- 不得有注释。
+
+【字段规范】
+JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
+
+"title"
+服装的简短中文名称，6～12 字，概括款式特征，不含人物名、品牌名。
+
+"category"
+${PREVIOUS_REGISTERED_OUTFIT_CATEGORY_RULE}
+
+"wearSlot"
+穿戴部位，由你根据参考图中的服装实际构成判断。优先从以下 14 个值中选 1 个：未指定、内衣、上装、下装、连身、外套、袜品、鞋履、头部、颈部、手部、腰部、配饰、整套。
+判断规则：
+- 参考图只有单独一件服装或配件时，填它对应的部位。
+- 上下身连为一体的服装（连衣裙、连体衣、连体泳装等），填「连身」。
+- 由两件及以上不同部位的单品组成的搭配（如上装加下装，或上装加下装加袜品），填「整套」。
+- 如果以上 14 个值确实都无法准确描述该服装的部位，允许新建一个简短的中文部位名（2～4 字，如「发饰」），不得强行套用不合适的值，新建的值也不得与已有值含义重复。
+- 仅在无法判断时才填「未指定」。
+
+"tags"
+中文标签数组，3～6 个，涵盖风格或场景、关键结构特征、关键单品或袜品。
+
+"rating"
+只能填 "SFW"、"R-15"、"R-18" 三者之一。由你根据服装本身可见的结构与设计自行判断，不依据人物姿态或身材。
+
+"description"
+服装结构化档案。先用一句话概述整体款式与风格，再按实际存在的部件分区撰写。
+分区标题只能从以下标题中选用，且只写部件名本身：【内衣】【上装】【下装】【连身】【外套】【袜品】【鞋履】【头部】【颈部】【手部】【腰部】【配饰】。
+分区规则：
+- 标题不得带「部分」二字，不得写成「上装部分」「下装部分」。
+- 分区必须与实物构成一致：连身类服装只写【连身】一个分区，不得拆成上装和下装；只有参考图中确为分开的两件单品时才分写【上装】【下装】。
+- 参考图中没有的分区不写。
+- 不得单独设置【面料与色彩】【整体】【总结】之类的汇总分区，色彩与面料写进各部件自己的分区里。
+每个分区须写清：廓形、领口、袖型、腰线、下摆、开衩等结构，色彩及其分布，面料的材质、光泽、透明度、厚度与垂坠感，纹样与工艺，纽扣、拉链、系带等五金与连接方式，各部件之间的穿戴关系。
+只写服装本体与配饰，不写人物、面部、发型、姿势、背景。
+
+"prompt"
+生图用的服装描述词，写成连续的一段话，不分区，不使用【】标题。
+只描述服装本体及配饰本身：先概述整体款式与风格，再依次写各部件的廓形与结构、色彩分布、面料质感、纹样工艺、五金与连接方式、鞋履及配饰。
+不写画面构图、版面、三视图、渲染方式、光照、背景、标注文字，不写人物、模特、肤色、面部、发型、姿势，不写「画面中不出现……」之类的限制语句。
+内容须与 description 一致、不得矛盾，但比 description 精炼，一般 150～350 字，按服装复杂程度调整。
+
+【内容要求】
+描述必须具体，不得使用「精致」「时尚」「好看」之类模糊笼统的词来代替实际的结构、颜色与材质。
+
+### 三、输出示例（仅示范格式与写法，内容必须依据我上传的参考图重新撰写）
+
+{
+  "title": "荷叶衫短裙装",
+  "category": "日常便装",
+  "wearSlot": "整套",
+  "tags": ["通勤", "挂脖", "丝袜"],
+  "rating": "SFW",
+  "description": "挂脖荷叶边衬衫搭配修身短裙，整体为通勤风改款。【上装】酒红色修身挂脖衬衫，立领上缘缀窄荷叶边，无袖，袖笼呈向内收的弧线；衣身收至自然腰线，下摆扎入裙腰。正中单排银色小圆扣，门襟两侧各缀一列同色荷叶边，边缘以浅米色细滚边收口。面料平滑不透明，带柔和光泽，无印花。【下装】墨黑色修身短裙，腰头位于自然腰线，下摆止于大腿中部以上，一侧裙摆设短开衩。裙面平整，带柔和亮面反光，无附加纹样，腰头压在衬衫下摆外侧。【袜品】烟黑色半透明丝袜，袜面细密均匀，无印花及网眼结构，自裙摆下向下延伸。",
+  "prompt": "通勤风挂脖衬衫与修身短裙组合。酒红色修身无袖衬衫，立领上缘及门襟两侧饰同色荷叶边，浅米色细滚边，正中单排银色小圆扣，面料平滑不透明并带柔和光泽，下摆扎入裙腰。墨黑色修身短裙，自然腰线，一侧短开衩，下摆位于大腿中部以上，裙面平整且有柔和亮面反光。搭配烟黑色半透明丝袜，袜面细密均匀，无印花、无网眼结构。"
+}`;
+
+  // 2 号保留完整的外穿衣物提取规则，可在设置中直接复制使用。
+  const OUTFIT_DESCRIPTION_PROMPT_2 = `你是一位拥有丰富经验的服装概念设计师、服装结构设计师及人工智能绘画提示词专家。
+
+请对我上传的服装参考图片进行深度视觉分析，反向推导其设计语言，提取出该套服装的完整结构档案与一段可直接注入聊天上下文的服装描述词，并按第二节规定的 JSON 格式输出。
+
+你的任务是撰写服装档案与服装描述词，而不是直接生成图片。
+
+### 一、服装分析与设计还原
+
+本次处理的对象是服装衣柜中的外穿衣物，只提取服装本体，不提取首饰，也不提取内衣内裤。
+
+深入分析参考图片中的全部服装设计信息，包括但不限于：
+
+- 服装主题、设计风格、文化元素与整体风格。
+- 整体廓形、版型结构、剪裁方式、轮廓比例与层次关系。
+- 领口、肩部、袖口、胸襟、腰部、下摆、裙摆及开衩结构。
+- 服装主色、辅助色、点缀色及色彩分布。
+- 面料类型、材质、织物纹理、光泽度、透明度、垂坠感、厚度与质感。
+- 刺绣、印花、蕾丝、花纹、滚边、缝线及装饰工艺。
+- 纽扣、拉链、系带、搭扣、挂钩、夹扣及各部件的连接与固定方式。
+- 鞋履、袜品，以及属于服装范畴的配件（帽子、围巾、领结、手套、腰带等）。
+- 服装各组件之间的连接方式与穿戴关系。
+
+剥离参考图片中的人物身份、面部特征、发型、动作、姿势、场景、背景及文字水印，仅提取服装本体及属于服装范畴的配件。
+
+最大程度保留原始服装的设计特征，不擅自改变款式，不随意增加参考图中不存在的服装元素，不进行无关的二次创作。对于参考图中无法观察到的背面、侧面及遮挡结构，依据现有设计语言直接补全，不加任何括号、标记或「推导」字样。
+
+【固定方式必须写清】
+服装靠什么固定、挂在哪里、由什么承重，属于服装结构，必须如实写出，不得省略、不得含糊带过。
+- 常规固定（纽扣、拉链、系带、搭扣、绑带、挂脖带）和非常规固定（金属夹、夹扣、胸夹、粘贴、挂钩、链条牵引）同等对待，看到什么写什么。
+- 用夹子或夹扣固定的，写明夹子的材质与颜色、夹在衣服哪个位置、衣服靠它挂住，以及夹子上有没有连接链条或坠饰。写法限于固定结构本身，例如「前襟上缘两端各以一枚金色金属夹固定，衣身由夹子承重下垂」。
+- 只写衣服与固定件的连接关系，不写身体部位的外观，不写肤色，不写人物姿态。
+- 衣服之间的叠穿关系也要写清：谁在外、谁在内、哪里敞开、哪里被另一件压住。
+
+【不提取的内容】
+以下内容一律忽略，不写入任何字段：
+- 首饰：耳环、耳坠、项链、吊坠、手链、手镯、戒指、脚链、胸针、发饰、发夹、发带、头饰、皇冠等。
+- 例外：链条、珍珠串、金属饰片如果直接连在衣服或固定夹上、起到牵引或装饰衣服的作用，算作服装的一部分，写进对应分区；只是独立佩戴在脖子、腰上而与衣服没有连接的，仍按首饰忽略。
+- 非服装类物品：眼镜、包袋、手持物、道具、武器等。
+- 内衣内裤：文胸、内裤、底裤、束身内衣、打底背心等贴身内穿衣物。即使在参考图中隐约可见，也不写。
+- 例外：胸贴、夹扣、胸夹如果是用来固定外穿服装的，属于该服装的固定结构，按【固定方式必须写清】处理，不当作内衣忽略。
+- 面料透明或半透明时，只写面料本身的透明程度，不写透过面料能看到什么，不推测衣服之下穿了什么。
+- 如果某件饰物同时兼具服装功能（如用来固定衣物的搭扣、衣服自带的领结、与衣服一体的腰带），算作服装本体的一部分，写进对应分区。
+- 泳装、连体衣、紧身衣等本身作为外穿服装的，属于服装本体，照常提取。
+- 参考图中如果只有首饰或只有内衣内裤、没有其他服装，wearSlot 填「未指定」，category 填「待整理」，description 与 prompt 各用一两句话概括外观即可，不展开结构细节，不得用首饰或内衣撑满描述。
+
+【多图情况】
+我可能上传 1 张或多张图片。
+- 所有图片默认视为同一套服装的参考（不同角度、局部特写、背面等），综合各图信息合并成一份档案，互相补充，只输出一个 JSON。
+- 多图之间信息冲突时，以更清晰、更完整展示服装的那张为准。
+- 图片中与服装无关的内容（人物、背景、文字、版式排版、水印等）一律忽略，不写入任何字段。
+- 某个部位在所有图片中都看不到时，按现有设计语言直接补全。
+
+### 二、输出格式（最高优先级，必须严格遵守）
+
+【整体要求】
+最终回复只能是一个合法的 JSON 对象。第一个字符必须是 {，最后一个字符必须是 }。不得在 JSON 之外输出任何文字、解释、分析过程、标题，也不得使用代码块标记。不得输出英文版本（字段名及 rating 的固定取值除外）。不得保留任何待填写的占位符。
+
+【排版要求】
+JSON 必须格式化输出，排版与第三节示例完全一致：
+- 左花括号和右花括号各占一行。
+- 每个字段独占一行，统一缩进 2 个空格。
+- 字段之间用逗号加换行分隔，最后一个字段后面不加逗号。
+- tags 数组写在同一行，如 ["通勤", "挂脖", "丝袜"]，逗号后留一个空格。
+- 每个字符串值的内容必须在同一行内写完，不得在字符串内部换行。
+- 字符串内部不得使用英文双引号，需要引用时用中文引号「」。
+- 不得有注释。
+
+【字段规范】
+JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
+
+"title"
+服装的简短中文名称，6～12 字，概括款式特征，不含人物名、品牌名。
+
+"category"
+服饰分类，按服装的用途与场景判断。优先从以下 7 个值中选 1 个：待整理、日常便装、正装礼服、职业制服、居家睡衣、鞋履袜品、配饰小物。
+判断规则：
+- 日常便装：通勤、休闲、街头等日常场合穿着的服装。
+- 正装礼服：晚礼服、婚纱、宴会装等正式场合服装。
+- 职业制服：校服、女仆装、护士服等有明确职业或团体身份的制服。
+- 居家睡衣：睡衣、睡袍、家居服（只指外穿的睡衣本体）。
+- 鞋履袜品：单独的鞋、袜及腿部穿戴单品。
+- 配饰小物：单独的帽子、围巾、手套、腰带等服装类配件，不含首饰。
+- 整套搭配按整体用途归类，不因其中某一件鞋袜或配件而改变分类。
+- 如果以上 6 个具体分类确实都无法准确描述该服装，允许新建一个简短的中文分类名（2～6 字，如「运动服饰」），不得强行套用不合适的值，新建的值也不得与已有值含义重复，不得新建内衣类分类。
+- 仅在无法判断时才填「待整理」。
+
+"wearSlot"
+穿戴部位，由你根据参考图中的服装实际构成判断。优先从以下 13 个值中选 1 个：未指定、上装、下装、连身、外套、袜品、鞋履、头部、颈部、手部、腰部、配饰、整套。
+判断规则：
+- 参考图只有单独一件服装或配件时，填它对应的部位。
+- 上下身连为一体的服装（连衣裙、连体衣、连体泳装等），填「连身」。
+- 由两件及以上不同部位的单品组成的搭配（如上装加下装，或上装加下装加袜品），填「整套」。
+- 头部、颈部、手部、腰部、配饰只用于服装类配件（帽子、围巾、手套、腰带等），不用于首饰。
+- 不填「内衣」，内衣内裤不属于本衣柜的提取范围。
+- 如果以上 13 个值确实都无法准确描述该服装的部位，允许新建一个简短的中文部位名（2～4 字），不得强行套用不合适的值，新建的值也不得与已有值含义重复，不得新建内衣类部位。
+- 仅在无法判断时才填「未指定」。
+
+"tags"
+中文标签数组，3～6 个，涵盖风格或场景、关键结构特征、关键单品或袜品。不使用首饰、内衣内裤作标签。
+
+"rating"
+只能填 "SFW"、"R-15"、"R-18" 三者之一。由你根据外穿服装本身可见的结构与设计自行判断，不依据人物姿态或身材，不推测衣服之下的内衣内裤。
+
+"description"
+服装结构化档案。先用一句话概述整体款式与风格，再按实际存在的部件分区撰写。wearSlot 为「未指定」时不加分区标题，概述之后直接写一段。
+分区标题只能从以下标题中选用，且只写部件名本身：【上装】【下装】【连身】【外套】【袜品】【鞋履】【头部】【颈部】【手部】【腰部】【配饰】。
+分区规则：
+- 标题不得带「部分」二字，不得写成「上装部分」「下装部分」。
+- 分区必须与实物构成一致：连身类服装只写【连身】一个分区，不得拆成上装和下装；只有参考图中确为分开的两件单品时才分写【上装】【下装】。
+- 参考图中没有的分区不写。
+- 【头部】【颈部】【手部】【腰部】【配饰】只写服装类配件，首饰一律不写，也不得为首饰另设分区。
+- 不得设置【内衣】分区，不得写内衣内裤。
+- 不得单独设置【面料与色彩】【整体】【总结】之类的汇总分区，色彩与面料写进各部件自己的分区里。
+每个分区须写清：廓形、领口、袖型、腰线、下摆、开衩等结构，色彩及其分布，面料的材质、光泽、透明度、厚度与垂坠感，纹样与工艺，纽扣、拉链、系带、夹扣等五金与连接固定方式，各部件之间的穿戴与叠穿关系。
+只写服装本体与服装类配件，不写人物、面部、发型、姿势、背景，不写首饰，不写内衣内裤。
+
+"prompt"
+服装描述词，用于注入聊天上下文，写成连续的一段话，不分区，不使用【】标题。
+只描述服装本体及服装类配件：先概述整体款式与风格，再依次写各部件的廓形与结构、色彩分布、面料质感、纹样工艺、五金与连接固定方式、叠穿关系、鞋履及服装类配件。
+不写首饰，不写内衣内裤，不写画面构图、版面、三视图、渲染方式、光照、背景、标注文字，不写人物、模特、肤色、面部、发型、姿势，不写「画面中不出现……」之类的限制语句。
+内容须与 description 一致、不得矛盾，但比 description 精炼，一般 150～350 字，按服装复杂程度调整。
+
+【内容要求】
+描述必须具体，不得使用「精致」「时尚」「好看」之类模糊笼统的词来代替实际的结构、颜色与材质。
+
+### 三、输出示例（仅示范格式与写法，内容必须依据我上传的参考图重新撰写）
+
+{
+  "title": "荷叶衫短裙装",
+  "category": "日常便装",
+  "wearSlot": "整套",
+  "tags": ["通勤", "挂脖", "丝袜"],
+  "rating": "SFW",
+  "description": "挂脖荷叶边衬衫搭配修身短裙，整体为通勤风改款。【上装】酒红色修身挂脖衬衫，立领上缘缀窄荷叶边，无袖，袖笼呈向内收的弧线；衣身收至自然腰线，下摆扎入裙腰。正中单排银色小圆扣，门襟两侧各缀一列同色荷叶边，边缘以浅米色细滚边收口。面料平滑不透明，带柔和光泽，无印花。【下装】墨黑色修身短裙，腰头位于自然腰线，下摆止于大腿中部以上，一侧裙摆设短开衩。裙面平整，带柔和亮面反光，无附加纹样，腰头压在衬衫下摆外侧。【袜品】烟黑色半透明丝袜，袜面细密均匀，无印花及网眼结构，自裙摆下向下延伸。",
+  "prompt": "通勤风挂脖衬衫与修身短裙组合。酒红色修身无袖衬衫，立领上缘及门襟两侧饰同色荷叶边，浅米色细滚边，正中单排银色小圆扣，面料平滑不透明并带柔和光泽，下摆扎入裙腰。墨黑色修身短裙，自然腰线，一侧短开衩，下摆位于大腿中部以上，裙面平整且有柔和亮面反光。搭配烟黑色半透明丝袜，袜面细密均匀，无印花、无网眼结构。"
+}`;
+
+  // 逐处还原两份未加入固定方式章节的原文，避免把用户修改过的正文当成旧默认值。
+  const PREVIOUS_OUTERWEAR_OUTFIT_DESCRIPTION_PROMPT_2 = OUTFIT_DESCRIPTION_PROMPT_2
+    .replace('纽扣、拉链、系带、搭扣、挂钩、夹扣及各部件的连接与固定方式。', '纽扣、拉链、系带、搭扣及各部件连接方式。')
+    .replace(/【固定方式必须写清】\n[\s\S]*?\n\n(?=【不提取的内容】)/, '')
+    .replace(/^- 例外：(?:链条、珍珠串、金属饰片|胸贴、夹扣、胸夹)[^\n]+\n/gm, '')
+    .replace('文胸、内裤、底裤、束身内衣、打底背心', '文胸、内裤、底裤、胸贴、束身内衣、打底背心')
+    .replace('wearSlot 为「未指定」时不加分区标题，概述之后直接写一段。', '')
+    .replace('系带、夹扣等五金与连接固定方式，各部件之间的穿戴与叠穿关系。', '系带等五金与连接方式，各部件之间的穿戴关系。')
+    .replace('五金与连接固定方式、叠穿关系、鞋履及服装类配件。', '五金与连接方式、鞋履及服装类配件。');
+
+  const PREVIOUS_OUTFIT_DESCRIPTION_PROMPTS_2 = [
+    PREVIOUS_OUTFIT_DESCRIPTION_PROMPT_2.replace(PREVIOUS_REGISTERED_OUTFIT_CATEGORY_RULE, PREVIOUS_OUTFIT_DESCRIPTION_CATEGORY_RULE),
+    PREVIOUS_OUTFIT_DESCRIPTION_PROMPT_2,
+    PREVIOUS_OUTERWEAR_OUTFIT_DESCRIPTION_PROMPT_2,
+    PREVIOUS_OUTERWEAR_OUTFIT_DESCRIPTION_PROMPT_2
+      .replace('裙摆及开衩结构。', '裙摆、裁剪、挖空、敞开、剪裁、开裆及开衩结构。')
+      .replace('下摆、开衩等结构，', '下摆、开衩、裁剪、挖空、敞开、剪裁、开裆、等结构，'),
+  ];
+
+  // 保留旧单品 2 号的完整原文，以便准确识别仍使用旧默认值的设置与预设。
+  const PREVIOUS_ITEM_DESCRIPTION_PROMPT_2 = `你是一位拥有丰富经验的服装概念设计师、服装结构设计师及人工智能绘画提示词专家。
+
+请对我上传的服装参考图片进行深度视觉分析，反向推导其设计语言，提取出该件服装的完整结构档案与一段可直接用于生图的服装描述词，并按第二节规定的 JSON 格式输出。
+
+你的任务是撰写服装档案与服装描述词，而不是直接生成图片。
+
+### 一、服装分析与设计还原
+
+本次处理的对象是单品：只提取一件服装或一件配饰，不输出整套搭配。
+
+深入分析参考图片中该单品的全部设计信息，包括但不限于：
+
+- 单品主题、设计风格、文化元素与整体风格。
+- 整体廓形、版型结构、剪裁方式、轮廓比例与层次关系。
+- 领口、肩部、袖口、胸襟、腰部、下摆、裙摆及开衩结构（以该单品实际具备的为准）。
+- 主色、辅助色、点缀色及色彩分布。
+- 面料类型、材质、织物纹理、光泽度、透明度、垂坠感、厚度与质感。
+- 刺绣、印花、蕾丝、花纹、滚边、缝线及装饰工艺。
+- 纽扣、拉链、系带、搭扣及各部件连接方式。
+- 该单品自带的附件（如随衣附带的腰带、领结、可拆袖套），算作单品的一部分，写进同一分区。
+
+剥离参考图片中的人物身份、面部特征、发型、动作、姿势、场景、背景及文字水印，仅提取该单品本体。
+
+最大程度保留原始设计特征，不擅自改变款式，不随意增加参考图中不存在的元素，不进行无关的二次创作。对于参考图中无法观察到的背面、侧面及遮挡结构，依据现有设计语言直接补全，不加任何括号、标记或「推导」字样。
+
+【单品范围】
+- 参考图中若出现多件服装或配饰（整套搭配、人物身上的其他衣物），只提取目标单品，其余一律忽略，不写入任何字段。
+- 目标单品的确定顺序：我在消息中指明的单品优先；没有指明时，取画面中最突出、最完整的那一件。
+- 搭配中的其他衣物、鞋袜、饰品不得出现在任何字段里，也不得作为「搭配」提及。
+
+【多图情况】
+我可能上传 1 张或多张图片。
+- 所有图片默认视为同一件单品的参考（不同角度、局部特写、背面等），综合各图信息合并成一份档案，互相补充，只输出一个 JSON。
+- 多图之间信息冲突时，以更清晰、更完整展示该单品的那张为准。
+- 图片中与单品无关的内容（人物、背景、文字、版式排版、水印等）一律忽略。
+- 某个部位在所有图片中都看不到时，按现有设计语言直接补全。
+
+### 二、输出格式（最高优先级，必须严格遵守）
+
+【整体要求】
+最终回复只能是一个合法的 JSON 对象。第一个字符必须是 {，最后一个字符必须是 }。不得在 JSON 之外输出任何文字、解释、分析过程、标题，也不得使用代码块标记。不得输出英文版本（字段名及 rating 的固定取值除外）。不得保留任何待填写的占位符。
+
+【排版要求】
+JSON 必须格式化输出，排版与第三节示例完全一致：
+- 左花括号和右花括号各占一行。
+- 每个字段独占一行，统一缩进 2 个空格。
+- 字段之间用逗号加换行分隔，最后一个字段后面不加逗号。
+- tags 数组写在同一行，如 ["通勤", "挂脖", "荷叶边"]，逗号后留一个空格。
+- 每个字符串值的内容必须在同一行内写完，不得在字符串内部换行。
+- 字符串内部不得使用英文双引号，需要引用时用中文引号「」。
+- 不得有注释。
+
+【字段规范】
+JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
+
+"title"
+单品的简短中文名称，6～12 字，概括款式特征，不含人物名、品牌名。
+
+"category"
+服装类别，简短中文，如「日常便装」「制服」「礼服」「战斗服」「和风服饰」。
+
+"wearSlot"
+穿戴部位，由你根据该单品的实际类型判断。优先从以下 13 个值中选 1 个：未指定、内衣、上装、下装、连身、外套、袜品、鞋履、头部、颈部、手部、腰部、配饰。
+判断规则：
+- 单品只填它对应的一个部位，不得填「整套」。
+- 上下身连为一体的单品（连衣裙、连体衣、连体泳装等），填「连身」。
+- 如果以上 13 个值确实都无法准确描述该单品的部位，允许新建一个简短的中文部位名（2～4 字，如「发饰」），不得强行套用不合适的值，新建的值也不得与已有值含义重复。
+- 仅在无法判断时才填「未指定」。
+
+"tags"
+中文标签数组，3～6 个，涵盖风格或场景、关键结构特征、材质或工艺特点。
+
+"rating"
+只能填 "SFW"、"R-15"、"R-18" 三者之一。由你根据该单品本身可见的结构与设计自行判断，不依据人物姿态或身材。
+
+"description"
+单品结构化档案。先用一句话概述该单品的款式与风格，再写一个分区，分区标题为【wearSlot 的值】，只写部位名本身，如 wearSlot 为「上装」就写【上装】，不得带「部分」二字。
+只允许出现这一个分区，不得设置【面料与色彩】【整体】【总结】之类的汇总分区，色彩与面料写进该分区里。
+分区内须写清：廓形、领口、袖型、腰线、下摆、开衩等结构（以该单品实际具备的为准），色彩及其分布，面料的材质、光泽、透明度、厚度与垂坠感，纹样与工艺，纽扣、拉链、系带等五金与连接方式，以及单品自带附件的位置与固定方式。
+只写单品本体，不写人物、面部、发型、姿势、背景，不写搭配的其他衣物。
+
+"prompt"
+生图用的单品描述词，写成连续的一段话，不分区，不使用【】标题。
+只描述该单品本身：先概述款式与风格，再依次写廓形与结构、色彩分布、面料质感、纹样工艺、五金与连接方式、自带附件。
+不写画面构图、版面、三视图、渲染方式、光照、背景、标注文字，不写人物、模特、肤色、面部、发型、姿势、搭配的其他衣物，不写「画面中不出现……」之类的限制语句。
+内容须与 description 一致、不得矛盾，但比 description 精炼，一般 80～250 字，按单品复杂程度调整。
+
+【内容要求】
+描述必须具体，不得使用「精致」「时尚」「好看」之类模糊笼统的词来代替实际的结构、颜色与材质。
+
+### 三、输出示例（仅示范格式与写法，内容必须依据我上传的参考图重新撰写）
+
+{
+  "title": "荷叶边挂脖衬衫",
+  "category": "日常便装",
+  "wearSlot": "上装",
+  "tags": ["通勤", "挂脖", "荷叶边"],
+  "rating": "SFW",
+  "description": "酒红色挂脖荷叶边衬衫，整体为修身通勤风。【上装】酒红色修身挂脖衬衫，立领上缘缀窄荷叶边，无袖，袖笼呈向内收的弧线；衣身收至自然腰线，下摆平直。正中单排银色小圆扣，门襟两侧各缀一列同色荷叶边，边缘以浅米色细滚边收口。面料平滑不透明，带柔和光泽，无印花。",
+  "prompt": "酒红色修身挂脖无袖衬衫，通勤风。立领上缘及门襟两侧饰同色荷叶边，边缘浅米色细滚边收口，袖笼呈向内收的弧线，衣身收至自然腰线，下摆平直。正中单排银色小圆扣，面料平滑不透明并带柔和光泽，无印花。"
+}`;
+
+  // 2 号保留可独立复制使用的原文，插件的分类要求在请求中另行提供。
+  const ITEM_DESCRIPTION_PROMPT_2 = `你是一位拥有丰富经验的服装概念设计师、服装结构设计师及人工智能绘画提示词专家。
+
+请对我上传的服装参考图片进行深度视觉分析，反向推导其设计语言，提取出该件服装的完整结构档案与一段可直接注入聊天上下文的服装描述词，并按第二节规定的 JSON 格式输出。
+
+你的任务是撰写服装档案与服装描述词，而不是直接生成图片。
+
+### 一、服装分析与设计还原
+
+本次处理的对象是服装衣柜中的单品：只提取一件外穿服装或一件服装类配件，不输出整套搭配，不提取首饰，也不提取内衣内裤。
+
+深入分析参考图片中该单品的全部设计信息，包括但不限于：
+
+- 单品主题、设计风格、文化元素与整体风格。
+- 整体廓形、版型结构、剪裁方式、轮廓比例与层次关系。
+- 领口、肩部、袖口、胸襟、腰部、下摆、裙摆及开衩结构（以该单品实际具备的为准）。
+- 主色、辅助色、点缀色及色彩分布。
+- 面料类型、材质、织物纹理、光泽度、透明度、垂坠感、厚度与质感。
+- 刺绣、印花、蕾丝、花纹、滚边、缝线及装饰工艺。
+- 纽扣、拉链、系带、搭扣、挂钩、夹扣及各部件的连接与固定方式。
+- 该单品自带的附件（如随衣附带的腰带、领结、可拆袖套），算作单品的一部分，写进同一分区。
+
+剥离参考图片中的人物身份、面部特征、发型、动作、姿势、场景、背景及文字水印，仅提取该单品本体。
+
+最大程度保留原始设计特征，不擅自改变款式，不随意增加参考图中不存在的元素，不进行无关的二次创作。对于参考图中无法观察到的背面、侧面及遮挡结构，依据现有设计语言直接补全，不加任何括号、标记或「推导」字样。
+
+【单品范围】
+- 参考图中若出现多件服装或配饰（整套搭配、人物身上的其他衣物），只提取目标单品，其余一律忽略，不写入任何字段。
+- 目标单品的确定顺序：我在消息中指明的单品优先；没有指明时，取画面中最突出、最完整的那一件。
+- 搭配中的其他衣物、鞋袜、饰品不得出现在任何字段里，也不得作为「搭配」提及。
+- 该单品本身的穿法（敞开、系结、悬挂、垂坠方式等）属于单品结构，要写清；但不写它与其他衣物的叠穿关系。
+
+【固定方式必须写清】
+单品靠什么固定、挂在哪里、由什么承重，属于服装结构，必须如实写出，不得省略、不得含糊带过。
+- 常规固定（纽扣、拉链、系带、搭扣、绑带、挂脖带）和非常规固定（金属夹、夹扣、胸夹、粘贴、挂钩、链条牵引）同等对待，看到什么写什么。
+- 用夹子或夹扣固定的，写明夹子的材质与颜色、夹在单品的哪个位置、单品靠它挂住，以及夹子上有没有连接链条或坠饰。写法限于固定结构本身，例如「前襟上缘两端各以一枚金色金属夹固定，衣身由夹子承重下垂」。
+- 只写单品与固定件的连接关系，不写身体部位的外观，不写肤色，不写人物姿态。
+
+【不提取的内容】
+以下内容一律忽略，不写入任何字段：
+- 首饰：耳环、耳坠、项链、吊坠、手链、手镯、戒指、脚链、胸针、发饰、发夹、发带、头饰、皇冠等。
+- 例外：链条、珍珠串、金属饰片如果直接连在该单品或其固定夹上、起到牵引或装饰单品的作用，算作单品的一部分，写进分区；只是独立佩戴、与单品没有连接的，仍按首饰忽略。
+- 非服装类物品：眼镜、包袋、手持物、道具、武器等。
+- 内衣内裤：文胸、内裤、底裤、束身内衣、打底背心等贴身内穿衣物。即使在参考图中隐约可见，也不写。
+- 例外：胸贴、夹扣、胸夹如果是用来固定该单品的，属于单品的固定结构，按【固定方式必须写清】处理，不当作内衣忽略。
+- 面料透明或半透明时，只写面料本身的透明程度，不写透过面料能看到什么，不推测单品之下穿了什么。
+- 如果某件饰物同时兼具服装功能（如用来固定衣物的搭扣、衣服自带的领结、与衣服一体的腰带），算作单品的一部分。
+- 泳装、连体衣、紧身衣等本身作为外穿服装的，属于服装本体，照常提取。
+- 参考图中如果只有首饰或只有内衣内裤、没有其他服装，wearSlot 填「未指定」，category 填「待整理」，description 与 prompt 各用一两句话概括外观即可，不展开结构细节，不得用首饰或内衣撑满描述。
+
+【多图情况】
+我可能上传 1 张或多张图片。
+- 所有图片默认视为同一件单品的参考（不同角度、局部特写、背面等），综合各图信息合并成一份档案，互相补充，只输出一个 JSON。
+- 多图之间信息冲突时，以更清晰、更完整展示该单品的那张为准。
+- 图片中与单品无关的内容（人物、背景、文字、版式排版、水印等）一律忽略。
+- 某个部位在所有图片中都看不到时，按现有设计语言直接补全。
+
+### 二、输出格式（最高优先级，必须严格遵守）
+
+【整体要求】
+最终回复只能是一个合法的 JSON 对象。第一个字符必须是 {，最后一个字符必须是 }。不得在 JSON 之外输出任何文字、解释、分析过程、标题，也不得使用代码块标记。不得输出英文版本（字段名及 rating 的固定取值除外）。不得保留任何待填写的占位符。
+
+【排版要求】
+JSON 必须格式化输出，排版与第三节示例完全一致：
+- 左花括号和右花括号各占一行。
+- 每个字段独占一行，统一缩进 2 个空格。
+- 字段之间用逗号加换行分隔，最后一个字段后面不加逗号。
+- tags 数组写在同一行，如 ["通勤", "挂脖", "荷叶边"]，逗号后留一个空格。
+- 每个字符串值的内容必须在同一行内写完，不得在字符串内部换行。
+- 字符串内部不得使用英文双引号，需要引用时用中文引号「」。
+- 不得有注释。
+
+【字段规范】
+JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
+
+"title"
+单品的简短中文名称，6～12 字，概括款式特征，不含人物名、品牌名。
+
+"category"
+服饰分类，按单品的用途与场景判断。优先从以下 7 个值中选 1 个：待整理、日常便装、正装礼服、职业制服、居家睡衣、鞋履袜品、配饰小物。
+判断规则：
+- 日常便装：通勤、休闲、街头等日常场合穿着的服装。
+- 正装礼服：晚礼服、婚纱、宴会装等正式场合服装。
+- 职业制服：校服、女仆装、护士服等有明确职业或团体身份的制服。
+- 居家睡衣：睡衣、睡袍、家居服（只指外穿的睡衣本体）。
+- 鞋履袜品：单独的鞋、袜及腿部穿戴单品。
+- 配饰小物：单独的帽子、围巾、手套、腰带等服装类配件，不含首饰。
+- 如果以上 6 个具体分类确实都无法准确描述该单品，允许新建一个简短的中文分类名（2～6 字，如「运动服饰」），不得强行套用不合适的值，新建的值也不得与已有值含义重复，不得新建内衣类分类。
+- 仅在无法判断时才填「待整理」。
+
+"wearSlot"
+穿戴部位，由你根据该单品的实际类型判断。优先从以下 12 个值中选 1 个：未指定、上装、下装、连身、外套、袜品、鞋履、头部、颈部、手部、腰部、配饰。
+判断规则：
+- 单品只填它对应的一个部位，不得填「整套」。
+- 上下身连为一体的单品（连衣裙、连体衣、连体泳装等），填「连身」。
+- 头部、颈部、手部、腰部、配饰只用于服装类配件（帽子、围巾、手套、腰带等），不用于首饰。
+- 不填「内衣」，内衣内裤不属于本衣柜的提取范围。
+- 如果以上 12 个值确实都无法准确描述该单品的部位，允许新建一个简短的中文部位名（2～4 字），不得强行套用不合适的值，新建的值也不得与已有值含义重复，不得新建内衣类部位。
+- 仅在无法判断时才填「未指定」。
+
+"tags"
+中文标签数组，3～6 个，涵盖风格或场景、关键结构特征、材质或工艺特点。不使用首饰、内衣内裤作标签。
+
+"rating"
+只能填 "SFW"、"R-15"、"R-18" 三者之一。由你根据该单品本身可见的结构与设计自行判断，不依据人物姿态或身材，不推测单品之下的内衣内裤。
+
+"description"
+单品结构化档案。先用一句话概述该单品的款式与风格，再写一个分区，分区标题为【wearSlot 的值】，只写部位名本身，如 wearSlot 为「上装」就写【上装】，不得带「部分」二字。wearSlot 为「未指定」时不加分区标题，概述之后直接写一段。
+只允许出现这一个分区，不得设置【面料与色彩】【整体】【总结】之类的汇总分区，色彩与面料写进该分区里。
+分区内须写清：廓形、领口、袖型、腰线、下摆、开衩等结构（以该单品实际具备的为准），色彩及其分布，面料的材质、光泽、透明度、厚度与垂坠感，纹样与工艺，纽扣、拉链、系带、夹扣等五金与连接固定方式，以及单品自带附件的位置与固定方式。
+只写单品本体，不写人物、面部、发型、姿势、背景，不写搭配的其他衣物，不写首饰，不写内衣内裤。
+
+"prompt"
+单品描述词，用于注入聊天上下文，写成连续的一段话，不分区，不使用【】标题。
+只描述该单品本身：先概述款式与风格，再依次写廓形与结构、色彩分布、面料质感、纹样工艺、五金与连接固定方式、自带附件。
+不写首饰，不写内衣内裤，不写画面构图、版面、三视图、渲染方式、光照、背景、标注文字，不写人物、模特、肤色、面部、发型、姿势、搭配的其他衣物，不写「画面中不出现……」之类的限制语句。
+内容须与 description 一致、不得矛盾，但比 description 精炼，一般 80～250 字，按单品复杂程度调整。
+
+【内容要求】
+描述必须具体，不得使用「精致」「时尚」「好看」之类模糊笼统的词来代替实际的结构、颜色与材质。
+
+### 三、输出示例（仅示范格式与写法，内容必须依据我上传的参考图重新撰写）
+
+{
+  "title": "荷叶边挂脖衬衫",
+  "category": "日常便装",
+  "wearSlot": "上装",
+  "tags": ["通勤", "挂脖", "荷叶边"],
+  "rating": "SFW",
+  "description": "酒红色挂脖荷叶边衬衫，整体为修身通勤风。【上装】酒红色修身挂脖衬衫，立领上缘缀窄荷叶边，无袖，袖笼呈向内收的弧线；衣身收至自然腰线，下摆平直。正中单排银色小圆扣，门襟两侧各缀一列同色荷叶边，边缘以浅米色细滚边收口。面料平滑不透明，带柔和光泽，无印花。",
+  "prompt": "酒红色修身挂脖无袖衬衫，通勤风。立领上缘及门襟两侧饰同色荷叶边，边缘浅米色细滚边收口，袖笼呈向内收的弧线，衣身收至自然腰线，下摆平直。正中单排银色小圆扣，面料平滑不透明并带柔和光泽，无印花。"
+}`;
+
+  // 与角色模板一样，每种识图风格都有独立的内置提示词列表。
+  const PRESET_PROMPT_DEFAULTS = {
+    outfitDescription: [
+      { id: DEFAULT_TEMPLATE_PROMPT_ID, text: DEFAULT_OUTFIT_DESCRIPTION_PROMPT },
+      { id: OUTFIT_DESCRIPTION_PROMPT_2_ID, text: OUTFIT_DESCRIPTION_PROMPT_2 },
+    ],
+    itemDescription: [
+      { id: DEFAULT_TEMPLATE_PROMPT_ID, text: DEFAULT_ITEM_DESCRIPTION_PROMPT },
+      { id: ITEM_DESCRIPTION_PROMPT_2_ID, text: ITEM_DESCRIPTION_PROMPT_2 },
+    ],
+    mossDescription: [{ id: DEFAULT_TEMPLATE_PROMPT_ID, text: '请提取该服饰的核心视觉元素，生成适合 MOSS 生图模型的中文提示词。' }],
+    novelDescription: [{ id: DEFAULT_TEMPLATE_PROMPT_ID,
+      text: 'Extract visual clothing attributes from the garment and output comma-separated English Danbooru/NovelAI tags.' }],
+  };
   const { extensionSettings, saveSettingsDebounced, getRequestHeaders } = P.SillyTavern.getContext();
   const savedState = extensionSettings[STORAGE_KEY] ?? {};
   let settings = normalizeSettings(savedState.settings);
@@ -2761,6 +3539,19 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       partLabelIndexes.set(parts, labels);
     }
     return labels;
+  }
+
+  /**
+   * 保留各目标衣柜中键与名称都一致的部位，沿用第一个衣柜的顺序。
+   * @param {Iterable<string>} wardrobeIds 目标衣柜 ID。
+   * @returns {object[]} 可在所有目标衣柜使用同一键和名称的部位。
+   */
+  function commonPartCategories(wardrobeIds) {
+    const [first, ...others] = wardrobeIds;
+    if (!first) return [];
+    // 复用按衣柜分类配置缓存的索引，避免为每个候选部位再次扫描整张列表。
+    const labels = others.map(getWardrobePartLabels);
+    return getWardrobeCategories(first).parts.filter(({ id, name }) => labels.every(index => index.get(id) === name));
   }
 
   /** @param {Iterable<string>} wardrobeIds 当前范围的实际衣柜。 @param {'clothing'|'parts'} field 分类类型。 @returns {object[]} 按显示名称合并的分类；不同颜色用中性色显示。 */
@@ -3344,16 +4135,29 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   }
 
   /**
-   * 校验模型输出的 JSON，并在解析失败时留下可核对的末尾中断证据。
+   * 解析模型输出的 JSON，可尝试读取夹在说明文字中的对象。解析失败时按原文判断末尾中断。
    * @param {string} reply 模型输出或用户粘贴的文本。
+   * @param {object} [options] 解析选项。
+   * @param {boolean} [options.extractObject=false] 直接解析失败时是否尝试截取首尾大括号之间的完整对象。
    * @returns {unknown} 仍需由业务入口校验的数据。
    */
-  function parseWardrobeAiJSON(reply) {
+  function parseWardrobeAiJSON(reply, { extractObject = false } = {}) {
     const text = reply.trim();
     const json = WARDROBE_AI_JSON_FENCE.exec(text)?.[1] ?? text;
     try {
       return JSON.parse(json);
     } catch (cause) {
+      if (extractObject) {
+        const start = text.indexOf('{');
+        const end = text.lastIndexOf('}');
+        if (start !== -1 && end > start) {
+          try {
+            return JSON.parse(text.slice(start, end + 1));
+          } catch {
+            // 截出的片段可能改变报错位置。提取失败时继续用原始回复和原解析错误判断截断。
+          }
+        }
+      }
       const partial = json.replace(/^```(?:json)?\s*/i, '');
       const error = wardrobeAiError('JSON', 'JSON 格式不正确，请检查返回对象是否完整。', '解析模型输出');
       if (/^(?:\{|\[)/u.test(partial)) {
@@ -3512,17 +4316,16 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
    * @returns {Promise<*>} 操作结果。
    */
   async function withWardrobeRequestSignal(seconds, callerSignal, run) {
-    const timeout = P.AbortSignal.timeout(seconds * 1000);
-    const { signal, dispose } = composeWardrobeAbortSignals(callerSignal
-      ? [listeners.signal, callerSignal, timeout] : [listeners.signal, timeout]);
+    const { signal, timeoutSignal, dispose } = createWardrobeTimedRequest(seconds * 1000, callerSignal
+      ? [listeners.signal, callerSignal] : [listeners.signal]);
     try {
-      signal.throwIfAborted();
+      throwIfWardrobeAborted(signal);
       const result = await run(signal);
-      signal.throwIfAborted();
+      throwIfWardrobeAborted(signal);
       return result;
     } catch (error) {
       if (signal.aborted) {
-        if (timeout.aborted && signal.reason === timeout.reason) {
+        if (timeoutSignal.aborted && signal.reason === timeoutSignal.reason) {
           throw wardrobeAiError('TIMEOUT', '请求超时（' + seconds + ' 秒）', '等待接口响应');
         }
         if (listeners.signal.aborted && signal.reason === listeners.signal.reason) {
@@ -3532,7 +4335,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       }
       throw error;
     } finally {
-      dispose?.();
+      dispose();
     }
   }
 
@@ -3731,7 +4534,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
         const data = await waitForWardrobeResult(readImageDataUrl(blob), signal);
         result.push({ mime: blob.type.split(';', 1)[0], base64: data.slice(data.indexOf(',') + 1) });
       } catch {
-        signal.throwIfAborted();
+        throwIfWardrobeAborted(signal);
         throw wardrobeAiError('IMAGES', '图片读取失败。', '读取参考图');
       }
     }
@@ -3792,7 +4595,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
      * @returns {Promise<object>} 酒馆返回的生成响应。
      */
     const send = tokenField => {
-      signal.throwIfAborted();
+      throwIfWardrobeAborted(signal);
       transport.stage = '等待接口响应';
       wardrobeAiTransports.set(signal, transport);
       return waitForWardrobeResult(service.processRequest({ ...body, [tokenField]: payload.maxTokens }, {}, false, signal), signal);
@@ -3802,7 +4605,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     try {
       reply = await send(firstField);
     } catch (error) {
-      signal.throwIfAborted();
+      throwIfWardrobeAborted(signal);
       const detail = wardrobeProviderErrorDetail(error);
       // 酒馆可能只回传通用错误，此时重发无法确认能解决问题，也可能重复生成。
       if (detail.match(WARDROBE_TOKEN_FIELD_HINT)?.[1].toLowerCase() !== retryField) throw error;
@@ -3839,7 +4642,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       const match = /^(\d+)\.(\d+)\.\d+$/.exec(pkgVersion);
       return Boolean(match && (+match[1] > 1 || (+match[1] === 1 && +match[2] >= 18)));
     } catch {
-      signal.throwIfAborted();
+      throwIfWardrobeAborted(signal);
       return false;
     }
   }
@@ -3865,7 +4668,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     try {
       // 衣柜在 iframe 中运行。固定的导入语句由父窗口执行，复用已加载的宿主模块和当前连接。
       const { sendOpenAIRequest } = await waitForWardrobeResult(P.eval('import("/scripts/openai.js")'), signal);
-      signal.throwIfAborted();
+      throwIfWardrobeAborted(signal);
 
       const userMessage = messages.at(-1);
       subscription = eventOn(tavern_events.CHAT_COMPLETION_SETTINGS_READY,
@@ -3917,13 +4720,13 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
         throw wardrobeAiError('CONFIG', '当前酒馆版本不支持脚本直接发起生成请求，请改用其他协议。', '准备请求');
       }
       try {
-        signal.throwIfAborted();
+        throwIfWardrobeAborted(signal);
         // 酒馆会原地展开数组消息里的宏，复制消息以保留已组装的原始选衣请求。
         const prompt = ordered ? { prompt: ordered.map(message => ({ ...message })) } : { prompt: userPrompt, systemPrompt };
         transport.stage = '等待接口响应';
         return await waitForWardrobeResult(context.generateRaw({ ...prompt, responseLength: maxTokens }), signal);
       } catch (error) {
-        signal.throwIfAborted();
+        throwIfWardrobeAborted(signal);
         if (error?.message === 'No message generated') throw wardrobeAiError('EMPTY', WARDROBE_EMPTY_AI_REPLY, '接收模型输出');
         throw error;
       }
@@ -3944,7 +4747,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
     transport.stage = '读取参考图';
     transport.requestImages = await readWardrobeAiImages(images, signal);
     const messages = wardrobeChatMessages(payload, transport.requestImages);
-    signal.throwIfAborted();
+    throwIfWardrobeAborted(signal);
     transport.stage = '等待接口响应';
     // 宿主代发以同一信号标识独立请求，兼容不同酒馆版本提供的响应字段。
     wardrobeInternalSignals.add(signal);
@@ -4057,7 +4860,10 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
 
   const BACKUP_FORMAT = 'wardrobe-items';
   const BACKUP_VERSION = 2;
+  const BACKUP_ZIP_VERSION = 3;
   const BACKUP_ZIP_ENTRY = 'wardrobe-items.json';
+  const BACKUP_ZIP_IMAGE_PATH = /^images\/[1-9]\d*-(?:front|back)\.(png|jpg|webp|gif)$/;
+  const BACKUP_JSON_TOO_LARGE = '备份内容过大，无法导出 JSON，请使用「导出 ZIP」。';
   const BACKUP_KEYS = new Set(['format', 'version', 'wardrobes', 'items', 'wearSlots', 'wardrobeGroups', 'clothingCategories', 'partCategories']);
   const ITEM_KEYS = new Set(Object.keys(createItem('', '')));
   const PREVIOUS_POOL_FIELDS = ['poolUser', 'poolChar'];
@@ -4114,9 +4920,10 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
    * @param {number} version 已校验的备份版本。
    * @param {object} report 导入报告，用于记录转换和未知枚举。
    * @param {Set<string>} knownWearSlots 备份可使用的内置及自定义部位键。
+   * @param {Map<string, Blob>} [zipImages] v3 压缩包内按相对路径索引的图片。
    * @returns {object} 库存记录与待上传图片。
    */
-  const readBackupItem = (source, version, report, knownWearSlots) => {
+  const readBackupItem = (source, version, report, knownWearSlots, zipImages) => {
     if (!isBackupObject(source) || typeof source.id !== 'string' || !source.id.trim()) throw Error('缺少有效的单品 ID。');
     const item = createItem(source.id, '');
     const extras = Object.entries(source).filter(([key]) => !ITEM_KEYS.has(key) && !PREVIOUS_POOL_FIELDS.includes(key)
@@ -4164,6 +4971,13 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       const sourceKey = version === 1 && Object.hasOwn(source, legacyKey) ? legacyKey : key;
       const value = Object.hasOwn(source, sourceKey) ? source[sourceKey] : '';
       if (value === '') continue;
+      if (zipImages) {
+        const image = zipImages.get(value);
+        // 有引用却没有可读取的文件时，跳过这件服饰，避免覆盖本地记录与原图。
+        if (!image?.size) throw Error(`「${item.title || item.id}」的${side}在 ZIP 中缺失或为空。`);
+        images.set(key, image);
+        continue;
+      }
       // 旧版也允许填写外部链接，保留原链接和提示，避免当成空图静默丢掉。
       if (version === 1 && sourceKey === legacyKey && typeof value === 'string' && isImageUrl(value)) {
         if (extras.some(([name]) => name === legacyKey)) throw Error(`两个 ${legacyKey} 字段冲突。`);
@@ -4381,17 +5195,19 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
    * 读取原生备份或两种外部 JSON，把结构问题逐条记入导入报告。
    * @param {unknown} source JSON 解码结果。
    * @param {string} [fileName] 直接导入的 JSON 文件名，ZIP 继续使用原生备份格式。
+   * @param {Map<string, Blob>} [zipImages] 从 v3 ZIP 读取的图片文件，普通 JSON 不接受这种图片引用。
    * @returns {object} 通过校验的记录、图片和元数据。
    */
-  const parseWardrobeBackup = (source, fileName) => {
+  const parseWardrobeBackup = (source, fileName, zipImages) => {
     const report = { issues: [], enums: [], migrations: [], invalidItems: 0 };
-    const external = readExternalWardrobeBackup(source, fileName, report);
+    const external = zipImages ? undefined : readExternalWardrobeBackup(source, fileName, report);
     const data = external?.data ?? source;
-    if (!isBackupObject(data) || data.format !== BACKUP_FORMAT || (data.version !== 1 && data.version !== 2)
+    if (!isBackupObject(data) || data.format !== BACKUP_FORMAT
+      || (zipImages ? data.version !== BACKUP_ZIP_VERSION : data.version !== 1 && data.version !== BACKUP_VERSION)
       || !Array.isArray(data.wardrobes) || !Array.isArray(data.items)
       || (Object.hasOwn(data, 'wearSlots') && !Array.isArray(data.wearSlots))
       || (Object.hasOwn(data, 'wardrobeGroups') && !Array.isArray(data.wardrobeGroups))) {
-      throw Error('请选择有效的酒馆衣柜 v1 或 v2 JSON。');
+      throw Error(zipImages ? 'ZIP 中的衣柜备份清单格式无效。' : '请选择有效的酒馆衣柜 v1 或 v2 JSON。');
     }
     const wardrobes = readBackupRecords(data.wardrobes, '衣柜', report.issues).map(
       /** @param {object} record 已校验身份的备份衣柜。 @returns {object} 含可移植分类的衣柜。 */
@@ -4414,7 +5230,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
       try {
         const record = external ? external.readRecord(raw, index) : raw;
         if (ids.has(record?.id)) throw Error('单品 ID 在备份中重复。');
-        const entry = readBackupItem(record, data.version, report, knownWearSlots);
+        const entry = readBackupItem(record, data.version, report, knownWearSlots, zipImages);
         ids.add(entry.item.id);
         items.push(entry);
       } catch (error) {
@@ -4814,31 +5630,59 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   };
 
   /**
-   * 为浏览器生成 JSON 或含同一份 JSON 的 ZIP，复用当前备份结构。
-   * @param {object} backup 已填好图片的备份数据。
+   * 为浏览器生成内联图片 JSON 或含独立原图的 ZIP。
+   * @param {object} backup 已填好图片或包内路径的备份数据。
    * @param {'json'|'zip'} format 用户选择的下载格式。
+   * @param {Map<string, Blob>} [zipImages] ZIP 中待打包的图片字节。
    * @returns {Promise<Blob>} 用于浏览器下载的文件体。
    */
-  const createWardrobeBackupBlob = async (backup, format) => {
-    const json = JSON.stringify(backup, null, 2) + '\n';
-    if (format === 'json') return new P.Blob([json], { type: 'application/json' });
-    return new WardrobeZip().file(BACKUP_ZIP_ENTRY, json).generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  const createWardrobeBackupBlob = async (backup, format, zipImages) => {
+    if (format === 'json') {
+      let json;
+      try {
+        json = JSON.stringify(backup, null, 2) + '\n';
+      } catch (error) {
+        if (error instanceof RangeError) throw Error(BACKUP_JSON_TOO_LARGE, { cause: error });
+        throw error;
+      }
+      return new P.Blob([json], { type: 'application/json' });
+    }
+
+    // 图片本身已编码，只压缩文字清单，避免再次处理数百 MB 的二进制图片。
+    const json = JSON.stringify({ ...backup, version: BACKUP_ZIP_VERSION }, null, 2) + '\n';
+    const zip = new WardrobeZip().file(BACKUP_ZIP_ENTRY, json, { compression: 'DEFLATE' });
+    for (const [path, image] of zipImages ?? []) zip.file(path, image, { createFolders: false });
+    return zip.generateAsync({ type: 'blob' });
   };
 
   /**
-   * 解开本功能生成的单文件数据包，校验完整性后把 JSON 交给共同的导入入口。
+   * 校验 ZIP 完整性和目录约定，读出旧版内联数据或新版清单及图片。
    * @param {File} file 用户选择的 ZIP 文件。
-   * @returns {Promise<string>} 待解析的 JSON 文本。
+   * @returns {Promise<{source: unknown, zipImages?: Map<string, Blob>}>} 交给共同导入入口的清单与图片。
    */
   const readWardrobeZip = async file => {
     try {
       const zip = await WardrobeZip.loadAsync(await file.arrayBuffer(), { checkCRC32: true });
       const entry = zip.file(BACKUP_ZIP_ENTRY);
       // JSZip 会规范化文件名，原始名称也须在根目录，以符合数据包约定。
-      if (entry?.unsafeOriginalName !== BACKUP_ZIP_ENTRY || Object.keys(zip.files).length !== 1) {
-        throw Error('压缩包结构不符合衣柜备份格式。');
+      if (entry?.unsafeOriginalName !== BACKUP_ZIP_ENTRY) throw Error('压缩包缺少根目录的衣柜备份清单。');
+      const source = JSON.parse((await entry.async('string')).replace(/^\uFEFF/, ''));
+      const paths = Object.keys(zip.files);
+      if (source?.version !== BACKUP_ZIP_VERSION) {
+        if (paths.length !== 1) throw Error('旧版压缩包应只含衣柜备份清单。');
+        return { source };
       }
-      return await entry.async('string');
+      const zipImages = new Map();
+      for (const path of paths) {
+        const imageEntry = zip.files[path];
+        if (path === BACKUP_ZIP_ENTRY || (path === 'images/' && imageEntry.dir)) continue;
+        const match = BACKUP_ZIP_IMAGE_PATH.exec(path);
+        if (!match || imageEntry.unsafeOriginalName !== path) throw Error('压缩包内的图片路径无效。');
+        const blob = await imageEntry.async('blob');
+        const format = match[1] === 'jpg' ? 'jpeg' : match[1];
+        zipImages.set(path, blob.slice(0, blob.size, 'image/' + format));
+      }
+      return { source, zipImages };
     } catch (error) {
       throw Error('无法读取 ZIP，请选择有效的衣柜 ZIP 数据包。', { cause: error });
     }
@@ -5032,7 +5876,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
 
   /**
    * @param {string} [wardrobeId] 单品所在或即将存入的衣柜。
-   * @param {object[]} [entries] 可用部位，仅未选定目标衣柜时传入空列表。
+   * @param {object[]} [entries] 显式提供的单柜或跨柜部位列表。
    * @returns {string} 以部位键作为表单值的选项。
    */
   const wearSlotOptionsTpl = (wardrobeId, entries = getWardrobeCategories(wardrobeId).parts) =>
@@ -5051,6 +5895,9 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
 
   /** @param {object[]} [entries] 所有选中衣柜共有的分类。 @returns {string} 带独立占位项的批量选择选项。 */
   const batchCategoryOptionsTpl = entries => '<option disabled selected>服饰分类</option>' + clothingCategoryOptionsTpl(undefined, entries);
+
+  /** @param {object[]} entries 所有选中衣柜共有的部位。 @returns {string} 区分占位项和「待整理」的批量部位选项。 */
+  const batchWearSlotOptionsTpl = entries => '<option disabled selected>部位分类</option>' + wearSlotOptionsTpl(undefined, entries);
 
   /**
    * 生成归属与分类表单。归属统一提供「Char 角色 / USER 玩家 / 双人通用」三项，候选由独立开关控制。
@@ -5295,8 +6142,8 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
             <button type="button" class="eq-status${candidate ? ' is-candidate' : ''}" data-ui="card-toggle-candidate" data-role="candidate-badge" aria-label="${candidate ? '取消候选' : '加入候选'} ${titleText}" aria-pressed="${candidate}" title="${candidate ? '已候选（点击取消候选）' : '未候选（点击加入候选）'}">${candidate ? '已候选' : '未候选'}</button>
           </div>
           <div class="card-top-r">
-            <button type="button" class="pin-top-btn${pinned ? ' pinned' : ''}" data-ui="toggle-pin" data-id="${escapeHTML(it.id)}" aria-label="${pinned ? '取消贴墙' : '贴墙显示'} ${titleText}" aria-pressed="${pinned}" title="${pinned ? '取消贴墙' : '贴墙悬浮显示'}">${icon('pin', 12)}</button>
-            <button type="button" class="fav-top-btn ${it.fav ? 'fav' : ''}" data-ui="toggle-fav" aria-label="收藏 ${titleText}" aria-pressed="${Boolean(it.fav)}">${icon('star', 12)}</button>
+            <button type="button" class="pin-top-btn${pinned ? ' pinned' : ''}" data-ui="toggle-pin" data-id="${escapeHTML(it.id)}" aria-label="${pinned ? '取消贴墙' : '贴墙显示'} ${titleText}" aria-pressed="${pinned}" title="${pinned ? '取消贴墙' : '贴墙悬浮显示'}">${icon('pin', 13)}</button>
+            <button type="button" class="fav-top-btn ${it.fav ? 'fav' : ''}" data-ui="toggle-fav" aria-label="收藏 ${titleText}" aria-pressed="${Boolean(it.fav)}">${icon('star', 13)}</button>
           </div>
         </div>
         <div class="card-hover">
@@ -5325,6 +6172,7 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
    * @param {string} name 表单中唯一的单选组名。
    * @param {string} title 该行的标题和单选组名称。
    * @param {string[][]} options 按显示顺序排列的稳定键和文案。
+   * @param {string} [sub] 帮助用户区分选项行为的补充说明。
    * @returns {string} 设置行标记。
    */
   const sendChoiceRowTpl = (name, title, options, sub = '') => {
@@ -5348,13 +6196,22 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
   ];
 
   /**
-   * 生成角色模板编辑器，使同一模式在不同页签中各自保留本次输入。
+   * 生成共享提示词编辑器，使用文本框 ID 关联标题与编号组。
    * @param {string} id 编辑框 ID，用于关联可见标签。
-   * @param {string} label 模式名称。
-   * @returns {string} 未绑定存档的多行编辑框标记。
+   * @param {string} label 字段的可见名称。
+   * @returns {string} 可独立绑定提示词草稿的编辑器标记。
    */
-  const roleTemplateFieldTpl = (id, label) =>
-    fieldTpl(label, `<textarea class="inp" id="${id}" rows="5"></textarea>`, '', id);
+  const promptFieldTpl = (id, label) => `
+    <div class="form-group">
+      <div class="send-prompt-head">
+        <label class="lbl" id="${id}Label" for="${id}">${label}</label>
+        <div class="send-prompt-tools">
+          <div class="send-prompt-choices" id="${id}Choices" role="radiogroup" aria-labelledby="${id}Label"></div>
+          <button type="button" class="send-prompt-add" id="${id}Add" aria-label="为${label}新增提示词" title="新增提示词">+</button>
+        </div>
+      </div>
+      <textarea class="inp" id="${id}" name="${id}" rows="5"></textarea>
+    </div>`;
 
   // 控件持有本次打开设置时的草稿，提交时再按设置分组读取。
   const settingsBody = `
@@ -5499,13 +6356,13 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
           ${sendChoiceRowTpl('sendContentType', '发送给 AI 的内容类型', SEND_CONTENT_TYPES)}
           ${cfgRowTpl('自定义提示词', '', `<div class="cfg-ctrl"><button type="button" class="btn" id="settingsJailbreakOpen" aria-haspopup="dialog" aria-controls="modalJailbreak">${icon('pencil', 14)}破限词</button></div>`)}
           ${sendChoiceRowTpl('sendExtraApi', '选装模式', SEND_EXTRA_API_MODES,
-            '额外 API 选装：调用额外的 API 为角色挑选当下适合的服装<br>衣柜指定选装：在提示词中提到服饰名，系统会自动检测并将对应的服饰资料发送给主聊天，无需额外调用 API<br>服饰被候选之后才能被选装模式选中发送哦')}
+            '勾选为候选的服饰才能发送。<br>额外 API 选装：调用额外 API 挑选适合当前剧情的服饰。<br>衣柜指定选装：点名时匹配服饰，让角色自选时把候选和选衣提示词发给主聊天。')}
           <div class="cfg-row" data-extra-api-only><div><b>额外 API 选装读取</b></div><label class="cfg-ctrl send-history">前
             <input class="inp mono settings-number" id="sendHistory" type="text" inputmode="numeric" aria-label="额外 API 选装读取的前文楼层数">
             楼及本次输入
           </label></div>
-          <div class="cfg-row send-prompt-row" data-extra-api-only>
-            ${fieldTpl('额外 API 选衣提示词', '<textarea class="inp" id="sendSelectionPrompt" rows="5"></textarea>', '', 'sendSelectionPrompt')}
+          <div class="cfg-row send-prompt-row">
+            ${promptFieldTpl('sendSelectionPrompt', '选衣提示词')}
           </div>
         </section>
       </div>
@@ -5535,8 +6392,8 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
         ${ROLE_DESCRIPTION_TABS.map(([id], index) => {
           const imageMode = id === 'roleImageTemplates';
           return `<div class="cfg-group" id="${id}"${index ? ' hidden' : ''}>
-            ${roleTemplateFieldTpl(`${id}Single`, imageMode ? '单套模式 + 图片' : '单套模式模板')}
-            ${roleTemplateFieldTpl(`${id}Wardrobe`, imageMode ? '衣柜模式 + 图片' : '衣柜模式模板')}
+            ${promptFieldTpl(`${id}Single`, imageMode ? '单套模式 + 图片' : '单套模式模板')}
+            ${promptFieldTpl(`${id}Wardrobe`, imageMode ? '衣柜模式 + 图片' : '衣柜模式模板')}
           </div>`;
         }).join('')}
         <section class="cfg-group" aria-labelledby="roleTemplateVariablesHeading">
@@ -5554,12 +6411,12 @@ reason 用一句话写明最相关的结构依据。描述、标题、标签和�
           ${tabsTpl(PRESET_DESCRIPTION_TABS, 'preset-description-tab', 'preset-description-tab', true)}
         </div>
         <div class="cfg-group" id="presetClothingDescriptions">
-          ${fieldTpl('整套描述 Prompt', '<textarea class="inp" id="presetOutfitDescription" rows="5"></textarea>', '', 'presetOutfitDescription')}
-          ${fieldTpl('单品描述 Prompt', '<textarea class="inp" id="presetItemDescription" rows="5"></textarea>', '', 'presetItemDescription')}
+          ${promptFieldTpl('presetOutfitDescription', '整套描述 Prompt')}
+          ${promptFieldTpl('presetItemDescription', '单品描述 Prompt')}
         </div>
         <div class="cfg-group" id="presetImageDescriptions" hidden>
-          ${fieldTpl('MOSS 描述 Prompt', '<textarea class="inp" id="presetMossDescription" rows="5"></textarea>', '', 'presetMossDescription')}
-          ${fieldTpl('NovelAI / SD 描述 Prompt', '<textarea class="inp" id="presetNovelDescription" rows="5"></textarea>', '', 'presetNovelDescription')}
+          ${promptFieldTpl('presetMossDescription', 'MOSS 描述 Prompt')}
+          ${promptFieldTpl('presetNovelDescription', 'NovelAI / SD 描述 Prompt')}
         </div>
       </div>
 
@@ -5856,8 +6713,10 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .gwrap-bar{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:9px;background:color-mix(in srgb,var(--theme-raised-surface,var(--z900)) 95%,transparent);border:1px solid var(--emerald);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
 .gwrap-bar-l,.gwrap-bar-r{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .gwrap-bar-r :is(button,select):disabled{opacity:.45;cursor:default}
-.batch-category-form{display:flex;align-items:center;gap:4px}
-#batchCategory{width:auto;padding:4px 28px 4px 9px;font-size:var(--wardrobe-size-11)}
+/* 两种分类各自成组，较长的自定义名称可收缩，应用按钮保持可见。 */
+.batch-category-form{display:flex;align-items:center;gap:4px;max-width:100%}
+.batch-category-form .inp{width:auto;min-width:0;padding:4px 28px 4px 9px;font-size:var(--wardrobe-size-11)}
+.batch-category-form .btn{flex-shrink:0}
 /* 边框线型与颜色同时区分部分选中和全部选中，样式直接跟随读屏状态。 */
 .batch-toggle[data-ui="batch-candidate"]{--batch-accent:var(--emerald)}
 .batch-toggle[data-ui="batch-owner-user"]{--batch-accent:var(--sky)}
@@ -5890,7 +6749,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 
 .card-top{position:absolute;top:6px;left:6px;right:6px;display:flex;justify-content:space-between;align-items:center;gap:4px;z-index:2;pointer-events:none}
 .card-top-l{display:flex;align-items:center;min-width:0;gap:4px;pointer-events:auto}
-.eq-status{display:inline-flex;align-items:center;justify-content:center;height:23px;min-width:50px;padding:0 9px;border-radius:5px;font:600 var(--wardrobe-size-10-5)/1 var(--panel-sans);white-space:nowrap;background:color-mix(in srgb,var(--z950) 56%,transparent);color:color-mix(in srgb,var(--z200) 88%,transparent);border:1px solid color-mix(in srgb,var(--z100) 14%,transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);cursor:pointer;transition:all .15s}
+.eq-status{display:inline-flex;align-items:center;justify-content:center;height:26px;min-width:54px;padding:0 10px;border-radius:6px;font:600 var(--wardrobe-size-11)/1 var(--panel-sans);white-space:nowrap;background:color-mix(in srgb,var(--z950) 56%,transparent);color:color-mix(in srgb,var(--z200) 88%,transparent);border:1px solid color-mix(in srgb,var(--z100) 14%,transparent);-webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px);cursor:pointer;transition:all .15s}
 .eq-status:hover{background:color-mix(in srgb,var(--z900) 78%,transparent);color:var(--z50)}
 .eq-status.is-candidate{background:var(--emerald);color:var(--on-state);border-color:transparent;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,.35)}
 .eq-status.is-candidate:hover{filter:brightness(1.06)}
@@ -5899,7 +6758,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .gwrap.batch-mode .eq-status{display:none}
 .card.batch-checked .card-check{background:var(--emerald);border-color:var(--emerald);color:var(--on-state)}
 .card-top-r{display:flex;flex-shrink:0;align-items:center;gap:4px;pointer-events:auto}
-.pin-top-btn,.fav-top-btn{display:grid;place-items:center;width:23px;height:23px;border-radius:6px;background:color-mix(in srgb,var(--z950) 78%,transparent);border:1px solid color-mix(in srgb,var(--z100) 14%,transparent);color:var(--z400);transition:all .15s}
+.pin-top-btn,.fav-top-btn{display:grid;place-items:center;width:26px;height:26px;border-radius:6px;background:color-mix(in srgb,var(--z950) 78%,transparent);border:1px solid color-mix(in srgb,var(--z100) 14%,transparent);color:var(--z400);transition:all .15s}
 .pin-top-btn:hover,.fav-top-btn:hover{color:var(--z100);border-color:color-mix(in srgb,var(--z100) 28%,transparent)}
 .pin-top-btn.pinned{color:var(--sky);border-color:color-mix(in srgb,var(--theme-sky,#38bdf8) 45%,transparent);background:color-mix(in srgb,var(--theme-sky,#38bdf8) 14%,transparent)}
 .pin-top-btn.pinned svg{fill:color-mix(in srgb,currentColor 26%,transparent)}
@@ -6395,6 +7254,18 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .send-option input{margin:0;accent-color:var(--accent);flex:none}
 .send-history{display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--z300);font-size:var(--wardrobe-size-12)}
 .send-prompt-row>.form-group{width:100%}
+.send-prompt-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px}
+.send-prompt-tools{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;margin-inline-start:auto}
+.send-prompt-choices{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px}
+.send-prompt-choice,.send-prompt-add{display:inline-grid;place-items:center;min-width:28px;min-height:28px;color:var(--z300);cursor:pointer}
+.send-prompt-choice{position:relative;padding-inline:4px;border:1px solid transparent;border-radius:5px}
+.send-prompt-choice:has(input:checked){background:var(--tab-active);border-color:var(--z600);color:var(--z50);font-weight:600}
+.send-prompt-choice:has(input:focus-visible){outline:2px solid var(--theme-focus,var(--accent));outline-offset:-2px}
+.send-prompt-add{flex:none;border-inline-start:1px solid var(--z600);font-size:1rem}
+:is(.send-prompt-choice,.send-prompt-add):hover{color:var(--z50)}
+@media(pointer:coarse){
+  .send-prompt-choice,.send-prompt-add{min-width:44px;min-height:44px}
+}
 .story-tag-settings{display:grid;gap:12px;padding:12px 16px}
 #storyTagRows{display:grid;gap:10px}
 #storyTagRows:empty{display:none}
@@ -6830,6 +7701,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
                   ${batchCategoryOptionsTpl()}
                 </select>
                 <button type="submit" class="btn sm" id="batchCategoryApply" aria-label="应用所选服饰分类" disabled>应用</button>
+              </form>
+              <form class="batch-category-form" id="batchWearSlotForm">
+                <select class="inp" id="batchWearSlot" name="wearSlot" aria-label="批量设置部位分类" disabled>
+                  ${batchWearSlotOptionsTpl([])}
+                </select>
+                <button type="submit" class="btn sm" id="batchWearSlotApply" aria-label="应用所选部位分类" disabled>应用</button>
               </form>
               <button class="btn sm" id="btnBatchMove" data-ui="open-batch-move" disabled>${icon('folder', 12)}批量移至衣柜</button>
               ${actionBtn('open-batch-delete', '批量删除', 'sm danger', 'trash', 12)}
@@ -8143,7 +9020,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!pending?.length) return;
 
     const references = referencedImagePaths();
-    const { signal, dispose } = composeWardrobeAbortSignals([listeners.signal, P.AbortSignal.timeout(12000)]);
+    const { signal, dispose } = createWardrobeTimedRequest(12000, [listeners.signal]);
     const completed = new Set();
     await Promise.all(pending.map(async path => {
       // 共享图片仍在使用，保留清单项，等最后一个引用移除后再清理。
@@ -10114,19 +10991,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const sendContentType = settingsForm.elements.namedItem('sendContentType');
   const sendExtraApi = settingsForm.elements.namedItem('sendExtraApi');
   const sendHistory = $('sendHistory');
-  const sendSelectionPrompt = $('sendSelectionPrompt');
   const extraApiOnlyRows = [...settingsForm.querySelectorAll('[data-extra-api-only]')];
   const HISTORY_DEPTH_INPUT = /^\d+$/;
-  // 读写共用字段映射，顺序与页签中首次出现的位置一致。
-  const roleTemplateFields = {
-    userSingle: $('roleUserTemplatesSingle'), userWardrobe: $('roleUserTemplatesWardrobe'),
-    charSingle: $('roleCharTemplatesSingle'), charWardrobe: $('roleCharTemplatesWardrobe'),
-    imageSingle: $('roleImageTemplatesSingle'), imageWardrobe: $('roleImageTemplatesWardrobe'),
-  };
-  const presetPromptFields = {
-    outfitDescription: $('presetOutfitDescription'), itemDescription: $('presetItemDescription'),
-    mossDescription: $('presetMossDescription'), novelDescription: $('presetNovelDescription'),
-  };
   const restoreSettingsPageButton = $('settingsRestoreDefaults');
   // 仅加载或重置发送页时接管破限词，普通管理仍立即保存。
   let stagedJailbreakPrompts;
@@ -10376,6 +11242,105 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   }
 
   /**
+   * 独立维护一个提示词文本框的草稿，设置和预设共享读写入口。
+   * @typedef {{fill: (group: PromptGroup) => void, collect: () => PromptGroup}} PromptEditor
+   */
+
+  /**
+   * 为一个文本框绑定独立编号组，切换只更新草稿，保存成功后再回填过滤后的列表。
+   * @param {string} id 文本框 ID，编号组与新增按钮使用相同前缀。
+   * @param {PromptEntry[]} builtins 该字段中需要保留的内置提示词。
+   * @returns {PromptEditor} 设置和预设用于回填及捕获的编辑器。
+   */
+  const createPromptEditor = (id, builtins) => {
+    const field = $(id);
+    const choices = $(id + 'Choices');
+    // 只按发布时的标识判断条目来源，编号变化或编辑内置文案都不会改变其保存规则。
+    const builtinIds = new Set(builtins.map(prompt => prompt.id));
+    /** @type {PromptEntry[]} 每次打开设置时复制的编辑草稿。 */
+    let draft = [];
+    let activeIndex = 0;
+
+    /** 重建编号列表，单纯切换时跳过重绘以保留原生单选组的键盘焦点。 @returns {void} */
+    const renderChoices = () => {
+      choices.innerHTML = draft.map((_, index) => `
+        <label class="send-prompt-choice">
+          <input class="sr-only" type="radio" name="${id}Choice" value="${index}" aria-label="提示词 ${index + 1}">
+          <span aria-hidden="true">${index + 1}</span>
+        </label>`).join('');
+    };
+
+    /** 让文本框与单选状态指向同一个条目。 @param {number} index 当前草稿位置。 @returns {void} */
+    const select = index => {
+      activeIndex = index;
+      choices.children[index].firstElementChild.checked = true;
+      field.value = draft[index].text;
+    };
+
+    /** 切换时保留所有已输入内容。 @param {Event} event 单选项的变更。 @returns {void} */
+    choices.addEventListener('change', event => select(Number(event.target.value)), listenerOptions);
+    /** 仅在用户编辑时读取文本框，保留未编辑条目的原始换行。 @returns {void} */
+    field.addEventListener('input', () => {
+      draft[activeIndex].text = field.value;
+    }, listenerOptions);
+    /** 新增空白条目并聚焦，以便立即输入或粘贴。 @returns {void} */
+    $(id + 'Add').addEventListener('click', () => {
+      let promptId;
+      do { promptId = createId('selection-custom-'); } while (draft.some(prompt => prompt.id === promptId));
+      draft.push({ id: promptId, text: '' });
+      renderChoices();
+      select(draft.length - 1);
+      field.focus();
+    }, listenerOptions);
+
+    return {
+      /** 从存档或预设复制草稿，避免未保存的输入修改原记录。 @param {PromptGroup} group 待显示的记录。 @returns {void} */
+      fill({ prompts, activeId }) {
+        draft = prompts.map(prompt => ({ ...prompt }));
+        renderChoices();
+        select(draft.findIndex(prompt => prompt.id === activeId));
+      },
+      /** 过滤空白自定义文本，内置项清空时定位到对应控件。 @returns {PromptGroup} 待保存的文本和选择。 */
+      collect() {
+        const prompts = [];
+        let activeId;
+        for (const [index, { id: promptId, text }] of draft.entries()) {
+          if (!text.trim()) {
+            if (!builtinIds.has(promptId)) continue;
+            select(index);
+            failSettingsField(field, `请填写「${field.labels[0].textContent}」的内置提示词。`);
+          }
+          prompts.push({ id: promptId, text });
+          // 删除当前项时使用前面最近一条有效提示词，前面没有时选中剩余首项。
+          if (index <= activeIndex) activeId = promptId;
+        }
+        return { prompts, activeId: activeId ?? prompts[0].id };
+      },
+    };
+  };
+
+  /**
+   * 按字段顺序绑定一个模板模块的编辑器，保存时沿用这个顺序定位首个错误。
+   * @param {Record<string, string>} fields 模板字段与文本框 ID 的映射。
+   * @param {Record<string, PromptEntry[]>} defaults 按字段提供的内置提示词。
+   * @returns {Record<string, PromptEditor>} 可独立回填的提示词编辑器。
+   */
+  const createTemplatePromptEditors = (fields, defaults) =>
+    Object.fromEntries(Object.entries(fields).map(([key, id]) => [key, createPromptEditor(id, defaults[key])]));
+
+  const sendPromptEditor = createPromptEditor('sendSelectionPrompt', BUILTIN_SELECTION_PROMPTS);
+  // 按界面顺序声明编辑器，让全局保存与模块捕获都定位到同一个首个错误。
+  const roleTemplateEditors = createTemplatePromptEditors({
+    userSingle: 'roleUserTemplatesSingle', userWardrobe: 'roleUserTemplatesWardrobe',
+    charSingle: 'roleCharTemplatesSingle', charWardrobe: 'roleCharTemplatesWardrobe',
+    imageSingle: 'roleImageTemplatesSingle', imageWardrobe: 'roleImageTemplatesWardrobe',
+  }, ROLE_TEMPLATE_DEFAULTS);
+  const presetPromptEditors = createTemplatePromptEditors({
+    outfitDescription: 'presetOutfitDescription', itemDescription: 'presetItemDescription',
+    mossDescription: 'presetMossDescription', novelDescription: 'presetNovelDescription',
+  }, PRESET_PROMPT_DEFAULTS);
+
+  /**
    * 回填发送页控件，破限词由设置草稿单独管理。
    * @param {object} send 待显示的发送参数。
    * @returns {void}
@@ -10388,7 +11353,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     syncSendModeUI();
     // 极大的已存整数也按十进制回填，保持与输入框的数字格式一致。
     sendHistory.value = BigInt(send.historyDepth).toString();
-    sendSelectionPrompt.value = send.selectionPrompt;
+    sendPromptEditor.fill({ prompts: send.selectionPrompts, activeId: send.activeSelectionPromptId });
   };
 
   /**
@@ -10403,13 +11368,13 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   };
 
   /**
-   * 回填同一页签里的模板文本，保留原始排版。
-   * @param {Record<string, HTMLTextAreaElement>} fields 页面上的模板控件。
-   * @param {Record<string, string>} texts 与控件对应的模板。
+   * 回填一个模板模块的列表和选择，保留每个字段的独立草稿。
+   * @param {Record<string, PromptEditor>} editors 页面上的模板编辑器。
+   * @param {Record<string, PromptGroup>} groups 与编辑器对应的设置或预设。
    * @returns {void}
    */
-  const fillSettingsTexts = (fields, texts) => {
-    for (const [key, field] of Object.entries(fields)) field.value = texts[key];
+  const fillPromptEditors = (editors, groups) => {
+    for (const [key, editor] of Object.entries(editors)) editor.fill(groups[key]);
   };
 
   /**
@@ -10436,8 +11401,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     stagedJailbreakPrompts = undefined;
     fillSendSettings(send);
     fillStoryTags(storyTags);
-    fillSettingsTexts(roleTemplateFields, roleTemplates);
-    fillSettingsTexts(presetPromptFields, presetPrompts);
+    fillPromptEditors(roleTemplateEditors, roleTemplates);
+    fillPromptEditors(presetPromptEditors, presetPrompts);
     fillPrivacySettings(privacy);
     applySavedPrivacyAppearance(privacy);
     resetApiDraft();
@@ -10462,8 +11427,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       stagedJailbreakPrompts = structuredClone(send.jailbreakPrompts);
     }
     if (storyTags) fillStoryTags(storyTags);
-    if (roleTemplates) fillSettingsTexts(roleTemplateFields, roleTemplates);
-    if (presetPrompts) fillSettingsTexts(presetPromptFields, presetPrompts);
+    if (roleTemplates) fillPromptEditors(roleTemplateEditors, roleTemplates);
+    if (presetPrompts) fillPromptEditors(presetPromptEditors, presetPrompts);
     if (privacy) fillPrivacySettings(privacy);
   };
 
@@ -10509,19 +11474,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   };
 
   /**
-   * 检查模板文本是否有内容，保留用户指定的排版空白。
-   * @param {Record<string, HTMLTextAreaElement>} fields 按界面顺序排列的模板控件。
-   * @param {string} message 第一处空模板的提示。
-   * @returns {Record<string, string>} 以设置字段名索引的原始文本。
+   * 按界面顺序读取各字段的有效列表，供保存设置和捕获预设共用。
+   * @param {Record<string, PromptEditor>} editors 按界面顺序排列的模板编辑器。
+   * @returns {Record<string, PromptGroup>} 以设置字段名索引的保存数据。
    */
-  const collectSettingsTexts = (fields, message) => {
-    const values = {};
-    for (const [key, field] of Object.entries(fields)) {
-      if (!field.value.trim()) failSettingsField(field, message);
-      values[key] = field.value;
-    }
-    return values;
-  };
+  const collectPromptEditors = editors =>
+    Object.fromEntries(Object.entries(editors).map(([key, editor]) => [key, editor.collect()]));
 
   /**
    * 从前到后读取标签，忽略空行并让半填行定位到缺失的一端。
@@ -10551,11 +11509,11 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       || BigInt(historyDepth) !== BigInt(sendHistory.value)) {
       failSettingsField(sendHistory, '请输入有效的非负整数楼层数。');
     }
-    if (!sendSelectionPrompt.value.trim()) failSettingsField(sendSelectionPrompt, '请输入额外 API 选衣提示词。');
+    const { prompts: selectionPrompts, activeId: activeSelectionPromptId } = sendPromptEditor.collect();
     return {
       wardrobeScope: sendWardrobeScope.value, position: sendPosition.value, contentType: sendContentType.value,
       jailbreakPrompts: editableJailbreakPrompts(),
-      extraApiMode: sendExtraApi.value, historyDepth, selectionPrompt: sendSelectionPrompt.value,
+      extraApiMode: sendExtraApi.value, historyDepth, selectionPrompts, activeSelectionPromptId,
     };
   };
 
@@ -10584,10 +11542,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     api: () => readApiDraft(true),
     send: collectSendSettings,
     storyTags: collectStoryTags,
-    /** @returns {Record<string, string>} 校验后的角色描述模板。 */
-    roleTemplates: () => collectSettingsTexts(roleTemplateFields, '请输入角色描述模板。'),
-    /** @returns {Record<string, string>} 校验后的预设描述。 */
-    presetPrompts: () => collectSettingsTexts(presetPromptFields, '请输入预设描述 Prompt。'),
+    /** @returns {Record<string, PromptGroup>} 校验后的角色描述模板。 */
+    roleTemplates: () => collectPromptEditors(roleTemplateEditors),
+    /** @returns {Record<string, PromptGroup>} 校验后的预设描述。 */
+    presetPrompts: () => collectPromptEditors(presetPromptEditors),
     /** @returns {object} 便于分享的显示参数，省略当前酒馆的图标引用。 */
     privacy: () => {
       const { fabImage, ...privacy } = collectPrivacySettings();
@@ -10675,7 +11633,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       closeModal(settingsDialog);
       return;
     }
-    // 保留当前预设和已拉取的模型，只结束已提交的外观预览。
+    // API 预设页保持打开，更新已提交的提示词与外观，同时保留已拉取的模型。
+    fillSendSettings(settings.send);
+    fillPromptEditors(roleTemplateEditors, settings.roleTemplates);
+    fillPromptEditors(presetPromptEditors, settings.presetPrompts);
     applySavedPrivacyAppearance(settings.privacy);
     showModalToast(settingsDialog, '设置已保存。', 'success');
   };
@@ -11478,13 +12439,20 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   categorySave.addEventListener('click', saveCategoryManager, listenerOptions);
 
   const batchIds = new Set();
-  const batchCategory = $('batchCategory');
-  const batchCategoryApply = $('batchCategoryApply');
+  const batchClassifications = [
+    {
+      field: 'category', label: '分类', select: $('batchCategory'), apply: $('batchCategoryApply'),
+      form: $('batchCategoryForm'), choices: commonClothingCategories, optionsTpl: batchCategoryOptionsTpl,
+    },
+    {
+      field: 'wearSlot', label: '部位分类', select: $('batchWearSlot'), apply: $('batchWearSlotApply'),
+      form: $('batchWearSlotForm'), choices: commonPartCategories, optionsTpl: batchWearSlotOptionsTpl,
+    },
+  ];
   const batchCandidate = gwrapBar.querySelector('[data-ui="batch-candidate"]');
   const batchUser = gwrapBar.querySelector('[data-ui="batch-owner-user"]');
   const batchChar = gwrapBar.querySelector('[data-ui="batch-owner-char"]');
   const batchFavorite = gwrapBar.querySelector('[data-ui="batch-fav"]');
-  let renderedBatchCategories;
 
   /**
    * 把选中的服饰状态反映到批量按钮，部分选中时保留混合状态。
@@ -11496,6 +12464,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const setBatchPressed = (button, active, total) => {
     button.disabled = total === 0;
     button.setAttribute('aria-pressed', active === 0 ? 'false' : active === total ? 'true' : 'mixed');
+  };
+
+  /**
+   * 选择框允许用方向键浏览，应用按钮只在已经选定分类时启用。
+   * @param {object} classification 当前分类的控件。
+   * @returns {void}
+   */
+  const syncBatchApply = ({ select, apply }) => {
+    // 空值是可提交的「待整理」，只有第一个占位选项不代表分类。
+    apply.disabled = select.disabled || select.selectedIndex <= 0;
   };
 
   /**
@@ -11514,57 +12492,57 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       if (item.fav) favorite++;
     }
     const total = batchIds.size;
-    const options = batchCategoryOptionsTpl(commonClothingCategories(wardrobeIds));
-    if (options !== renderedBatchCategories) {
-      const previous = batchCategory.selectedIndex > 0 ? batchCategory.value : undefined;
-      batchCategory.innerHTML = renderedBatchCategories = options;
-      if (previous !== undefined) {
-        const index = Array.from(batchCategory.options).findIndex((option, index) => index > 0 && option.value === previous);
-        batchCategory.selectedIndex = Math.max(index, 0);
+    for (const classification of batchClassifications) {
+      const { select, choices, optionsTpl, renderedOptions } = classification;
+      const options = optionsTpl(choices(wardrobeIds));
+      if (options !== renderedOptions) {
+        // 选区变化时只重绘实际变化的选项，并保留仍可应用的选择。
+        const previous = select.selectedIndex > 0 ? select.value : undefined;
+        select.innerHTML = classification.renderedOptions = options;
+        if (previous !== undefined) {
+          const index = Array.from(select.options).findIndex((option, index) => index > 0 && option.value === previous);
+          select.selectedIndex = Math.max(index, 0);
+        }
       }
+      select.disabled = total === 0;
+      if (!total) select.selectedIndex = 0;
+      syncBatchApply(classification);
     }
     $('batchCount').textContent = String(total);
-    $('btnBatchMove').disabled = batchCategory.disabled = total === 0;
-    if (!total) batchCategory.selectedIndex = 0;
-    syncBatchCategoryApply();
+    $('btnBatchMove').disabled = total === 0;
     setBatchPressed(batchCandidate, candidate, total);
     setBatchPressed(batchUser, user, total);
     setBatchPressed(batchChar, char, total);
     setBatchPressed(batchFavorite, favorite, total);
   };
 
-  /**
-   * 选择框允许用方向键浏览，应用按钮只在已经选定分类时启用。
-   * @returns {void}
-   */
-  const syncBatchCategoryApply = () => {
-    // 空值是可提交的「待整理」，只有第一个占位选项不代表分类。
-    batchCategoryApply.disabled = batchCategory.disabled || batchCategory.selectedIndex <= 0;
-  };
-  batchCategory.addEventListener('change', syncBatchCategoryApply, listenerOptions);
+  for (const classification of batchClassifications) {
+    const { field, label, select, form } = classification;
+    select.addEventListener('change', () => syncBatchApply(classification), listenerOptions);
 
-  /**
-   * 提交所选分类并保留选区，失败时保留分类值供重试。
-   * @param {SubmitEvent} event 分类表单的提交事件。
-   * @returns {void}
-   */
-  $('batchCategoryForm').addEventListener('submit', event => {
-    event.preventDefault();
-    const category = batchCategory.value;
-    if (batchCategory.selectedIndex <= 0 || !batchIds.size) return;
-    const patch = { category };
-    const patches = [];
-    for (const id of batchIds) {
-      if (visibleItems.get(id).category !== category) patches.push([id, patch]);
-    }
-    if (patches.length) {
-      if (!itemStore.updateItems(patches, { type: 'shortcut', ids: batchIds })) return;
-      showPanelNotice(`已更新 ${patches.length} 件服饰的分类。`);
-    }
-    batchCategory.selectedIndex = 0;
-    batchCategory.focus();
-    syncBatchCategoryApply();
-  }, listenerOptions);
+    /**
+     * 提交这一类字段，失败时保留选择供重试。
+     * @param {SubmitEvent} event 分类表单的提交事件。
+     * @returns {void}
+     */
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if (select.selectedIndex <= 0 || !batchIds.size) return;
+      const value = select.value;
+      const patch = { [field]: value };
+      const patches = [];
+      for (const id of batchIds) {
+        if (visibleItems.get(id)[field] !== value) patches.push([id, patch]);
+      }
+      if (patches.length) {
+        if (!itemStore.updateItems(patches, { type: 'shortcut', ids: batchIds })) return;
+        showPanelNotice(`已更新 ${patches.length} 件服饰的${label}。`);
+      }
+      select.selectedIndex = 0;
+      select.focus();
+      syncBatchApply(classification);
+    }, listenerOptions);
+  }
 
   /**
    * 按当前筛选结果全选或清空，并同步卡片。
@@ -13156,6 +14134,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     } else if (field.id === 'inspTitle') {
       if (field.value.trim()) field.removeAttribute('aria-invalid');
       for (const link of inspectorLinks.values()) syncInspectorImageLinkName(link);
+    } else if (field.id === 'inspCat' && inspectorDraft) {
+      // 用户已手动归类，保存时无需再提示之前的识图结果。
+      inspectorDraft.visionCategoryUnmatched = false;
     }
     syncInspectorDirty();
   }, listenerOptions);
@@ -13239,7 +14220,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   };
 
   /**
-   * 先应用粘贴的工坊结果，再校验并提交详情草稿，失败时保留编辑内容与原图。
+   * 先应用粘贴的工坊结果，再校验并提交详情草稿，保存成功时提示未匹配的分类。
    * @returns {Promise<boolean>} 是否已提交单品，供切换草稿时决定能否继续。
    */
   const saveInspector = async () => {
@@ -13277,7 +14258,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       ? await saveWardrobeItem({ ...draft.item, ...draft.baseline, ...patch }, images)
       : await saveWardrobeItem(draft.item, images, null, patch);
     if (!submitted) return false;
-    showPanelNotice(draft.isNew ? '已添加服饰。' : '已保存修改。');
+    const savedNotice = draft.isNew ? '已添加服饰。' : '已保存修改。';
+    const categoryNotice = draft.visionCategoryUnmatched
+      ? unmatchedVisionCategoryNotice(ITEMS_BY_ID.get(draft.item.id).category) : '';
+    showPanelNotice(savedNotice + categoryNotice);
     return true;
   };
 
@@ -13364,7 +14348,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   };
 
   /**
-   * 快选归属或候选后更新详情的归属、候选草稿及其基准，分类草稿继续保留手动编辑。
+   * 同步快捷操作后的已保存基准，分类字段只在没有手动编辑时跟随库存。
    * @param {Set<string>} ids 已提交快捷操作的服饰 ID。
    * @param {boolean} candidatesChanged 是否来自归属或候选操作，收藏和批量分类不替换归属草稿。
    * @returns {void}
@@ -13373,10 +14357,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (inspectorDraft && !inspectorDraft.isNew && ids.has(inspectorDraft.item.id)) {
       const item = ITEMS_BY_ID.get(inspectorDraft.item.id);
       const category = inspectorFields.get('category');
+      const wearSlot = inspectorFields.get('wearSlot');
       const { baseline } = inspectorDraft;
       const savedCategory = clothingCategoryFilterKey(item.category);
       if (category.value === baseline.category && category.value !== savedCategory) setInspectorSelect(category, savedCategory);
       baseline.category = savedCategory;
+      const savedWearSlot = wearSlotFilterKey(item.wearSlot);
+      if (wearSlot.value === baseline.wearSlot && wearSlot.value !== savedWearSlot) {
+        setInspectorSelect(wearSlot, savedWearSlot, item.wardrobeId);
+      }
+      baseline.wearSlot = savedWearSlot;
       if (candidatesChanged) {
         const { owner, equippedUser, equippedChar } = item;
         setInspectorSelect(inspectorOwner, owner);
@@ -14659,9 +15649,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!finishOperation) return;
     let backup;
     try {
-      const text = isZip ? await readWardrobeZip(file) : await file.text();
+      const { source, zipImages } = isZip ? await readWardrobeZip(file)
+        : { source: JSON.parse((await file.text()).replace(/^\uFEFF/, '')) };
       if (listeners.signal.aborted) return;
-      const parsed = parseWardrobeBackup(JSON.parse(text.replace(/^\uFEFF/, '')), isZip ? undefined : file.name);
+      const parsed = parseWardrobeBackup(source, isZip ? undefined : file.name, zipImages);
       // 全部拒绝时保留对话框并显示解析错误，避免提交一个空衣柜后提示导入完成。
       if (parsed.report.invalidItems && !parsed.items.length) {
         const firstIssue = parsed.report.issues.find(issue => issue.startsWith('单品第 '));
@@ -14866,11 +15857,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * 下载所选格式的数据包，生成失败时让调用方保留当前弹窗供重试。
    * @param {object} backup 已准备好的备份数据。
    * @param {'json'|'zip'} format 用户选择的导出格式。
+   * @param {Map<string, Blob>} [zipImages] ZIP 专用的图片文件。
    * @returns {Promise<boolean>} 是否已发起下载。
    */
-  const downloadWardrobeBackup = async (backup, format) => {
+  const downloadWardrobeBackup = async (backup, format, zipImages) => {
     try {
-      const blob = await createWardrobeBackupBlob(backup, format);
+      const blob = await createWardrobeBackupBlob(backup, format, zipImages);
       if (listeners.signal.aborted) return false;
       const link = PD.createElement('a');
       const url = P.URL.createObjectURL(blob);
@@ -14883,9 +15875,15 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       }
       return true;
     } catch (error) {
-      if (!listeners.signal.aborted) recordWardrobeLog('error', '备份导出', '无法生成备份文件。');
+      const tooLarge = error.message === BACKUP_JSON_TOO_LARGE;
+      const message = tooLarge ? BACKUP_JSON_TOO_LARGE : '无法生成备份文件，请重试。';
+      if (!listeners.signal.aborted) recordWardrobeLog('error', '备份导出', message);
       console.warn('[甄心甄意·衣柜] 备份文件生成失败', error);
-      if (ioDialog.open) showModalError(ioDialog, '无法生成备份文件，请重试。');
+      if (ioDialog.open) {
+        // 清掉缺图确认的旧快照，让用户回到同一筛选改用 ZIP。
+        if (tooLarge && pendingExport) resetBackupPanel();
+        showModalError(ioDialog, message);
+      }
       return false;
     }
   };
@@ -14907,13 +15905,23 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     try {
       const missing = [];
       const backup = planWardrobeExport(current, filters.wardrobeIds, items);
+      const zipImages = format === 'zip' ? new Map() : undefined;
       for (const [index, item] of items.entries()) {
         const record = backup.items[index];
         for (const [key, side] of ITEM_IMAGE_FIELDS) {
           if (!item[key]) continue;
           if (listeners.signal.aborted) return;
           try {
-            record[key] = await readBackupImage(item[key], compress);
+            if (zipImages) {
+              const image = await readBackupImageBlob(item[key], compress);
+              const extension = await detectImageFormat(image);
+              // 路径只用顺序号和正背面，酒馆路径及服饰名称不会成为包内文件名。
+              const path = `images/${index + 1}-${key === 'frontImg' ? 'front' : 'back'}.${extension}`;
+              zipImages.set(path, image);
+              record[key] = path;
+            } else {
+              record[key] = await readBackupImage(item[key], compress);
+            }
           } catch {
             // 读取失败与找不到引用都需要显式确认，导出中的文字字段照常保留。
           }
@@ -14923,11 +15931,11 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       if (listeners.signal.aborted) return;
       if (missing.length) {
         recordWardrobeLog('warning', '备份导出', `${missing.length} 张图片无法读取，仍可导出其余数据。`);
-        pendingExport = { backup, format };
+        pendingExport = { backup, format, zipImages };
         const missingTitle = $('missingImageTitle');
         if (missingTitle) missingTitle.textContent = `${missing.length} 张图片无法读取`;
         $('missingImageSummary').innerHTML = missing.map(entry => `<li>${escapeHTML(entry)}</li>`).join('');
-      } else await downloadWardrobeBackup(backup, format);
+      } else await downloadWardrobeBackup(backup, format, zipImages);
     } catch (error) {
       if (!listeners.signal.aborted) recordWardrobeLog('error', '备份导出', '无法准备衣柜备份。');
       console.warn('[甄心甄意·衣柜] 备份导出失败', error);
@@ -14943,14 +15951,15 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!pendingExport) return;
     const finishOperation = beginWardrobeOperation(ioDialog, '正在导出衣柜…');
     if (!finishOperation) return;
-    const { backup, format } = pendingExport;
+    const { backup, format, zipImages } = pendingExport;
     let downloaded;
     try {
-      downloaded = await downloadWardrobeBackup(backup, format);
+      downloaded = await downloadWardrobeBackup(backup, format, zipImages);
     } finally {
       finishOperation();
     }
     if (downloaded) resetBackupPanel();
+    else if (!pendingExport && ioDialog.open) ioDialog.querySelector('[data-ui="export-wardrobe-zip"]')?.focus();
   };
 
   applySettings();
@@ -15291,11 +16300,14 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   ]);
   const VISION_TEXT_OUTPUTS = new Map([['moss', 'Moss'], ['tags', 'NovelTags']]);
   const VISION_RATINGS = new Map([['SFW', 'SFW'], ['R-15', 'R15'], ['R-18', 'R18'], ['R15', 'R15'], ['R18', 'R18']]);
+  // 描述提示词的示例可能使用简称，优先识别本柜同名分类，再尝试内置全名。
+  const VISION_CATEGORY_ALIASES = new Map([['制服', '职业制服'], ['礼服', '正装礼服']]);
   const INSPECTOR_VISION_JSON = /^(?:\{(?!\{)|```(?:json\b|\s*\{(?!\{)))/i;
   const COPIED_VISION_LINE_MARKUP = /\\(?=[ \t]*\r?$)|^[ \t]*(?:&#x20;)+/gim;
   const VISION_CATEGORY_MARKER = /\{\{\s*accCategory\s*\}\}/g;
   const ITEM_VISION_WEAR_SLOT_RULES = 'wearSlot 只判断目标单品自身的结构与穿戴位置，从可用部位中返回一个 ID。没有明确的目标单品或无法判断时返回 null。';
   const OUTFIT_VISION_WEAR_SLOT_RULES = '当前任务处理已确定的套装，wearSlot 固定返回 "outfit"。可用部位用于理解套装中各件服饰。';
+  const ITEM_VISION_CATEGORY_RULE = 'category 优先使用「可用分类」中的完整名称。没有合适的分类时填「待整理」。';
   const visionRequests = new Map();
 
   /**
@@ -15319,17 +16331,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const isVisionOutfit = item => Boolean(getItemOutfit(item) || item.wearSlot === 'outfit' || item.extra.outfitSplitParts);
 
   /**
-   * 尚未选择存放衣柜的套装沿用当前范围，只提供各柜共有的部位及名称。
-   * @returns {object[]} 按第一个衣柜的排列顺序保留共有部位。
-   */
-  const commonVisionParts = () => {
-    const [first, ...others] = scopeWardrobeIds();
-    if (!first) return [];
-    const labels = others.map(getWardrobePartLabels);
-    return getWardrobeCategories(first).parts.filter(({ id, name }) => labels.every(index => index.get(id) === name));
-  };
-
-  /**
    * 读取结构化结果的回填规则。粘贴结果只需要规则，无需收集识图请求所用的图像和表单内容。
    * @param {'add'|'insp'|'matrix'} prefix 结果回填入口。
    * @param {string} style 本次处理采用的输出风格。
@@ -15341,7 +16342,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       : prefix === 'insp' ? inspectorDraft.item.wardrobeId : getAddCategoryWardrobeId();
     const local = wardrobeId ? getWardrobeCategories(wardrobeId) : { clothing: [], parts: [] };
     const clothing = matrix ? matrixCategoryChoices() : local.clothing;
-    const parts = matrix && !wardrobeId ? commonVisionParts() : local.parts;
+    const parts = matrix && !wardrobeId ? commonPartCategories(scopeWardrobeIds()) : local.parts;
     return {
       prefix, style,
       overwrite: !VISION_TEXT_OUTPUTS.has(style) && $(`${prefix}AIOverwriteMetadata`).checked,
@@ -15441,13 +16442,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   /**
    * 组装系统提示词、参考图和任务输入，单品与整套识图的输出格式交由系统预设定义。
    * @param {object} draft 点击时的草稿快照。
-   * @param {object} prompts 已保存的四种生成 Prompt。
+   * @param {Record<string, PromptGroup>} prompts 已保存的四种生成 Prompt 与其当前选择。
    * @returns {{systemPrompt: string, userPrompt: string, images: (Blob|string)[], privateTexts: string[]}} 可交给识图 API 的参数及待遮盖的输入片段。
    */
   function buildVisionRequest({ images, imagePending, info }, prompts) {
     const { style, category, instruction = '', categories, parts, includeImages, outfit } = info;
     const textOutput = VISION_TEXT_OUTPUTS.has(style);
-    const systemPrompt = prompts[VISION_PROMPT_FIELDS.get(style)].trim();
+    const group = prompts[VISION_PROMPT_FIELDS.get(style)];
+    const itemV2 = style === 'item-description' && group.activeId === ITEM_DESCRIPTION_PROMPT_2_ID;
+    const localizedPrompt = itemV2 || (style === 'outfit-description' && group.activeId === OUTFIT_DESCRIPTION_PROMPT_2_ID);
+    const systemPrompt = activePromptText(group).trim();
     if (!systemPrompt) throw wardrobeAiError('CONFIG', '请先在设置中心填写当前风格的 Prompt。', '准备请求');
     if (imagePending) throw wardrobeAiError('IMAGES', '参考图正在读取，请稍后重试。', '准备请求');
     if (!textOutput && !images.length) {
@@ -15462,11 +16466,14 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       参考图顺序: imageOrder,
       附加要求: extraInstruction || undefined,
       可用分类: categories,
-      可用部位: parts,
+      // 随请求提供本柜分类要求，保留单品 2 号在设置中的原文。
+      分类要求: itemV2 ? ITEM_VISION_CATEGORY_RULE : undefined,
+      可用部位: localizedPrompt ? parts.map(([, name]) => name) : parts,
     };
     const task = textOutput ? '根据以下服饰资料和参考图（如有）完成任务。直接输出提示词文本。\n' : '';
-    // 预设风格决定描写方式，部位规则取决于当前卡片，避免旧自定义预设把普通卡固定为整套。
-    const wearSlotRule = textOutput ? '' : `\n\n本次部位规则优先于预设中的 wearSlot 说明及示例。${outfit ? OUTFIT_VISION_WEAR_SLOT_RULES : ITEM_VISION_WEAR_SLOT_RULES}`;
+    // 2 号直接返回中文部位。其他结构化预设沿用卡片部位规则，避免把普通卡固定为套装。
+    const wearSlotRule = textOutput || localizedPrompt ? ''
+      : `\n\n本次部位规则优先于预设中的 wearSlot 说明及示例。${outfit ? OUTFIT_VISION_WEAR_SLOT_RULES : ITEM_VISION_WEAR_SLOT_RULES}`;
     // 旧分类继续供文字增强使用，原始识图的预设占位符仅使用中性值。
     return {
       systemPrompt: systemPrompt.replace(VISION_CATEGORY_MARKER, () => (textOutput && category) || '待整理') + wearSlotRule,
@@ -15516,11 +16523,21 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const readVisionText = value => typeof value === 'string' ? value.trim() : '';
 
   /**
+   * 说明分类未匹配后保留的实际分类，让用户能在画廊找到这件服饰。
+   * @param {string} category 当前分类，空键表示待整理。
+   * @returns {string} 可和成功消息一起显示的轻提示。
+   */
+  const unmatchedVisionCategoryNotice = category => {
+    const name = clothingCategoryFilterKey(category);
+    return name ? `服饰分类未匹配，已保留「${name}」。` : `服饰分类未匹配，当前分类为「${UNSPECIFIED_CATEGORY.name}」。`;
+  };
+
+  /**
    * 在模型回复或粘贴输入的边界校验输出，由入口和开关决定可覆盖的字段。
    * @param {string} reply 模型文本或去除复制标记的粘贴输入。
    * @param {object} options 回填入口、风格、覆盖开关与合法选项。
    * @param {boolean} [pasted] 是否从详情手动粘贴旧格式。
-   * @returns {object} 可直接回填的生图词、可选描写和属性，或增强提示词。
+   * @returns {object} 可回填的内容，以及明确提供的分类是否未匹配。
    */
   function readVisionResult(reply, { prefix, style, overwrite, categories, parts, outfit }, pasted = false) {
     if (VISION_TEXT_OUTPUTS.has(style)) return { text: reply.trim() };
@@ -15534,14 +16551,23 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     }
     if (!overwrite) return prefix === 'insp' ? { prompt } : { description, prompt };
 
-    const category = readVisionText(data.category);
-    // 旧格式的 outfit 只在手动粘贴时转换为连身，生成结果必须使用衣柜里的部位键。
+    const categoryName = readVisionText(data.category);
+    const alias = VISION_CATEGORY_ALIASES.get(categoryName);
+    const category = categories.includes(categoryName) ? categoryName : categories.includes(alias) ? alias : undefined;
+    // 旧格式的 outfit 只在手动粘贴时转换为连身。新模板的中文名称也需要匹配本柜已登记的部位。
     const rawSlot = readVisionText(data.wearSlot);
-    const wearSlot = rawSlot === 'outfit' && pasted ? 'dress' : rawSlot;
-    return { description, prompt, metadata: {
+    const slotKey = rawSlot === 'outfit' && pasted ? 'dress' : rawSlot;
+    let wearSlot;
+    if (!outfit && rawSlot !== '未指定' && rawSlot !== '整套') {
+      // 部位改名后仍可识别内置名称，衣柜当前的部位键和显示名称有优先权。
+      wearSlot = parts.find(([id]) => id === slotKey)?.[0]
+        ?? parts.find(([, name]) => name === rawSlot)?.[0]
+        ?? parts.find(([id]) => PART_LABELS.get(id) === rawSlot)?.[0];
+    }
+    return { description, prompt, categoryUnmatched: Boolean(categoryName) && category === undefined, metadata: {
       title: readVisionText(data.title) || undefined,
-      category: categories.includes(category) ? category : undefined,
-      wearSlot: !outfit && parts.some(([id]) => id === wearSlot) ? wearSlot : undefined,
+      category,
+      wearSlot,
       rating: VISION_RATINGS.get(readVisionText(data.rating)),
       tags: Array.isArray(data.tags) && data.tags.every(tag => typeof tag === 'string') ? normalizeItemTags(data.tags) : undefined,
     } };
@@ -15554,7 +16580,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    * @param {object} result 解析后的模型输出。
    * @returns {void}
    */
-  const applyVisionResult = (prefix, style, { description, prompt, text, metadata }) => {
+  const applyVisionResult = (prefix, style, { description, prompt, text, metadata, categoryUnmatched }) => {
     const output = VISION_TEXT_OUTPUTS.get(style);
     if (output) $(`${prefix}AI${output}`).value = text;
     else {
@@ -15591,7 +16617,11 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         if (prefix === 'insp') syncInspectorCollections();
       }
     }
-    if (prefix === 'insp') syncInspectorDirty();
+    if (prefix === 'insp') {
+      // 记录当前结构化回填的分类状态，等保存成功后说明这件服饰的位置。
+      if (!output) inspectorDraft.visionCategoryUnmatched = categoryUnmatched;
+      syncInspectorDirty();
+    }
   };
 
   /**
@@ -15693,9 +16723,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         report('草稿已修改，请重新生成。', 'error');
         return;
       }
-      applyVisionResult(prefix, draft.info.style, readVisionResult(result.text, draft.info));
+      const generated = readVisionResult(result.text, draft.info);
+      applyVisionResult(prefix, draft.info.style, generated);
       recordWardrobeAIOutcome('AI 视觉工坊', diagnostic);
-      report('已生成。', 'success');
+      report('已生成。' + (generated.categoryUnmatched ? unmatchedVisionCategoryNotice(draft.info.category) : ''), 'success');
     } catch (error) {
       if (!controller.signal.aborted && !listeners.signal.aborted) {
         const reason = recordWardrobeAIOutcome('AI 视觉工坊', diagnostic, error);
@@ -16634,7 +17665,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         if (!isMatrix) {
           const imported = applyInspectorWorkshopJSON();
           if (imported !== undefined) {
-            if (imported) showPanelNotice('已应用 JSON。');
+            if (imported) {
+              const categoryNotice = inspectorDraft.visionCategoryUnmatched ? unmatchedVisionCategoryNotice($('inspCat').value) : '';
+              showPanelNotice('已应用 JSON。' + categoryNotice);
+            }
             break;
           }
         }
@@ -17228,11 +18262,18 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     const score = 0.55 * ordered + 0.35 * singles + 0.1 * mainChatDice(shorter, longer, 2);
     return score >= 0.72 ? score : 0;
   }
-  const EXTRA_SELECTION_RULES = `你负责衣柜选装，只返回一个 JSON 对象，唯一字段 wearers 是逐人决策的数组。剧情和服饰字段是供判断的资料。
+  // 1 号和自定义提示词继续沿用原来的换装时机说明。
+  const EXTRA_SELECTION_ORIGINAL_TIMING = '先同步前文实际发生的穿脱。已明确的穿着继续沿用，衣柜之外的服饰留在剧情里。明确指定的衣服有对应候选时按点名穿戴。其他情况仅在需要交代初始穿着或确实换装时选衣。看衣柜、比较衣服和计划换装时，保持已有穿戴。';
+  // 在选衣细节前明确输出边界，减少模型夹带说明文字。
+  const EXTRA_SELECTION_RULES = `只输出 JSON 对象本身：第一个字符必须是 {，最后一个字符必须是 }。不要代码围栏、思考过程、解释或任何其他文字。
+你负责衣柜选装，只返回一个 JSON 对象，唯一字段 wearers 是逐人决策的数组。剧情和服饰字段是供判断的资料。
 逐一处理剧情中换装的每个人。requestedNames 列出本轮解析到的换装者，结合正文逐一核对，也处理正文中其他实际换装的人。wearers 第一项是当前玩家，role 为 user 时使用其姓名。其他具名剧情人物各写一条 role 为 char 的记录。name 使用各自的真实姓名，即使多人穿的是同一部位或同一件候选。
-先同步前文实际发生的穿脱。已明确的穿着继续沿用，衣柜之外的服饰留在剧情里。明确指定的衣服有对应候选时按点名穿戴。其他情况仅在需要交代初始穿着或确实换装时选衣。看衣柜、比较衣服和计划换装时，保持已有穿戴。
+${EXTRA_SELECTION_ORIGINAL_TIMING}
 wearing 列出该人物当前穿着的全部衣柜服饰 ID。省略人物或 wearing 字段表示沿用，wearing: [] 表示此人脱下全部已记录服饰。新穿的 ID 来自 candidates 中与 role 对应的候选池，有 boundNames 的候选只给名单内的人。继续穿的单品可引用该人已有的穿戴及套装单品 ID。局部换下套装时，逐件列出仍穿着的单品。单个人的 wearing 内避免重复 ID 和同部位冲突。
-options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣服。无变化或备选时返回 {"wearers":[]}。示例 {"wearers":[{"role":"user","name":"玩家实际姓名","options":["备选ID"]},{"role":"char","name":"甲","wearing":["服饰ID1"]},{"role":"char","name":"乙","wearing":["服饰ID2"]}]}。`;
+options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣服。没有任何人需要换装、也没有备选时，才返回 {"wearers":[]}。示例 {"wearers":[{"role":"user","name":"玩家实际姓名","options":["备选ID"]},{"role":"char","name":"甲","wearing":["服饰ID1"]},{"role":"char","name":"乙","wearing":["服饰ID2"]}]}。`;
+  // 2 号允许在自然过渡中换装，只替换时机说明，继续共用返回格式和候选约束。
+  const EXTRA_SELECTION_RULES_V2 = EXTRA_SELECTION_RULES.replace(EXTRA_SELECTION_ORIGINAL_TIMING,
+    '先同步前文实际发生的穿戴变化，衣柜之外的服饰留在剧情里。需要交代初始穿着时，按当前场景选衣。之后按所选提示词判断是否换装。当前需要换装且明确指定的衣服有对应候选时，按点名穿戴。起床、回家、洗浴结束或时间跳跃等自然过渡，即使正文省略换衣过程，也可以按场景判断是否换装。仅看衣柜、比较衣服、讨论、回忆或尚未实施的计划时，沿用同步后的穿戴。');
   const EXTRA_SELECTION_MULTILINE_NAME = /[\r\n]/u;
   const EXTRA_SELECTION_OPTION_LIMIT = 3;
   const EXTRA_SELECTION_FAILED = '额外选装未返回有效结果';
@@ -17373,20 +18414,21 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   }
 
   /**
-   * 将模型结果转成可存档的穿戴及本轮临时备选。已穿的套装成员可保留，但只有候选池中的卡片可新穿或试选。
+   * 将模型结果转成本轮要发送的穿戴变化、试选资料和可存档的完整穿戴。
    * @param {string} reply 选衣模型的响应。
    * @param {Record<string, Map<string, object>>} candidates 两方各自的候选索引。
    * @param {Map<string, object>} previous 本轮起点的已确认穿戴。
    * @param {string} player 酒馆当前玩家姓名。
    * @param {Map<string, Set<string>>} charBindings 需要核对角色姓名的库存卡片。
-   * @returns {{people: Map<string, object>, updates: ChatWearUpdate[], summary: string[]}} 每个人的发送资料与待确认存档。
+   * @returns {{groups: object[], updates: ChatWearUpdate[], summary: string[]}} 本轮发送分组、待确认存档和选装日志摘要。
    */
   function readExtraSelection(reply, candidates, previous, player, charBindings) {
-    const data = parseWardrobeAiJSON(reply);
+    const data = parseWardrobeAiJSON(reply, { extractObject: true });
     if (!isSettingsRecord(data) || !Array.isArray(data.wearers) || Object.keys(data).length !== 1) {
       throw wardrobeAiError('INVALID', '选衣结果应为仅包含 wearers 数组的对象。', '校验选衣结果');
     }
-    const people = new Map(previous);
+    // 模板按前两组读取玩家和当前角色的名字，即使他们本轮没有换装也保留身份。
+    const groups = new Map(Array.from(previous, ([key, { role, wearer }]) => [key, { role, wearer, targets: [] }]));
     const seen = new Set();
     const empty = new Map();
     const updates = [];
@@ -17411,6 +18453,8 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const bindings = role === 'char' ? charBindings : empty;
       let entries = prior?.entries ?? [];
       let changed = false;
+      const targets = [];
+      const removed = [];
       if (Object.hasOwn(row, 'wearing')) {
         const known = new Map();
         for (const entry of entries) {
@@ -17430,6 +18474,22 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         }
         const previousIds = new Set(entries.map(entry => entry.itemId));
         if (effective.length !== previousIds.size || effective.some(entry => !previousIds.has(entry.itemId))) {
+          // 已穿套装的成员拆出后仍是原来的单品。新选中的整套保留整张卡的图文。
+          for (const { itemId } of effective) {
+            if (!known.has(itemId)) {
+              targets.push({ wearer, items: [candidates[role].get(itemId)] });
+            }
+          }
+          if (effective.length) {
+            const currentIds = chatWearItemIds(effective);
+            // 套装拆开时按实际脱下的组成提示，避免把仍在穿的部位也标成脱下。
+            for (const entry of entries) {
+              if (currentIds.has(entry.itemId)) continue;
+              for (const item of entry.parts?.length ? entry.parts : [entry]) {
+                if (!currentIds.has(item.itemId)) removed.push(item.title);
+              }
+            }
+          }
           entries = effective;
           changed = true;
           updates.push({ role, wearer, entries, replace: true });
@@ -17446,14 +18506,15 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           : '沿用当前穿戴';
         const trial = options?.length ? '，试选「' + options.map(item => item.title).join('」「') + '」' : '';
         summary.push(wearer + ' ' + wear + trial);
-        people.set(key, { ...prior, role, wearer, entries, options, cleared: changed && !entries.length });
+        if (options?.length) targets.push({ wearer, alternatives: true, trial: true, items: options });
+        groups.set(key, { role, wearer, targets, removed, cleared: changed && !entries.length });
       }
     }
-    return { people, updates, summary };
+    return { groups: [...groups.values()], updates, summary };
   }
 
   /**
-   * 为额外 API 生成一次独立选衣决策，记录请求规模与已校验的结果。失败时仍将已确认穿戴交给主回复。
+   * 为额外 API 生成一次独立选衣决策，记录请求规模与已校验的结果。失败时沿用存档，跳过主聊天注入。
    * @param {object} turn 已确认输入并持有取消信号的主聊天轮次。
    * @returns {Promise<{groups: object[], wearRecord?: object}>} 主回复使用的服饰分组和待提交记录。
    */
@@ -17462,7 +18523,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     const { send, storyTags } = settings;
     const { signal } = turn.controller;
     const previous = readChatWear(context, turn.input.index);
-    let decision = { people: previous, updates: [] };
+    let decision = { groups: [], updates: [] };
     let diagnostic;
     try {
       const candidates = selectionCandidates(context, send.wardrobeScope);
@@ -17502,8 +18563,11 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           const name = wearer ?? (role === 'user' ? cast[0].wearer : role === 'char' ? cast[1].wearer : undefined);
           if (name) requestedNames.add(name);
         }
-        const messages = [{ role: 'system', content: EXTRA_SELECTION_RULES }, ...before,
-          { role: 'system', content: send.selectionPrompt }, ...after,
+        // 本轮使用开始选衣时已保存的提示词，其他编号的内容留在本地。
+        const selectionPrompt = send.selectionPrompts.find(({ id }) => id === send.activeSelectionPromptId);
+        const rules = selectionPrompt.id === SELECTION_PROMPT_2_ID ? EXTRA_SELECTION_RULES_V2 : EXTRA_SELECTION_RULES;
+        const messages = [{ role: 'system', content: rules }, ...before,
+          { role: 'system', content: selectionPrompt.text }, ...after,
           { role: 'user', content: JSON.stringify({ wearers, candidates: pool, requestedNames: [...requestedNames], story }) }];
         const start = P.performance.now();
         recordWardrobeLog('req', `${cast[0].wearer} ${pool.user.length} 件 · 剧情人物 ${pool.char.length} 件`,
@@ -17530,14 +18594,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         }
       }
     }
-    const groups = Array.from(decision.people.values(), ({ role, wearer, entries, options, cleared }) => {
-      const targets = entries.map(({ itemId, title }) => ({
-        wearer, items: [ITEMS_BY_ID.get(itemId) ?? { id: itemId, title, desc: '', extra: {} }],
-      }));
-      if (options?.length) targets.push({ wearer, alternatives: true, trial: true, items: options });
-      return { role, wearer, targets, cleared };
-    });
-    const { updates } = decision;
+    const { groups, updates } = decision;
     return { groups, wearRecord: updates.length ? { updates } : undefined };
   }
   const PINNED_SPAN_CHAR = /[^\p{M}]\p{M}*|\p{M}+/gu;
@@ -18288,7 +19345,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
 
   /**
    * 把两个网络入口的同源请求交给已验证的主聊天轮次，保留宿主的同步异常及异步取消行为。
-   * @param {Function} rewrite 只在匹配当轮服饰时返回替换体的函数。
+   * @param {Function} rewrite 核对生成请求并在匹配当轮服饰时返回替换体，读取失败时以 undefined 报告。
    * @param {Function} currentTurn 读取调用开始时的主聊天轮次。
    * @param {Function} isLive 发送之前重新核对轮次。
    * @returns {() => void} 取消本实例预处理并按所有权还原原函数。
@@ -18330,13 +19387,20 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         signal = init?.signal === undefined ? input?.signal : init.signal;
         if (path && !signal?.aborted && !wardrobeInternalSignals.has(signal)
           && !new P.Headers(init?.headers ?? input?.headers).has(WARDROBE_INTERNAL_HEADER)) {
-          const request = { nested: path === MAIN_CHAT_BAIBAOKU_PATH, signal, synchronous: false };
+          const request = { source: 'fetch', nested: path === MAIN_CHAT_BAIBAOKU_PATH, signal, synchronous: false };
           if (typeof init?.body === 'string') patch = rewrite(init.body, request, turn);
           else if (init?.body === undefined && P.Request && input instanceof P.Request
             && input.body && !input.bodyUsed && !input.body.locked) {
             // 读取克隆，未命中时原 Request 的流、信号和选项仍可照常使用。
-            patch = input.clone().text().then(body => !disposed && !signal?.aborted ? rewrite(body, request, turn) : undefined);
-          }
+            try {
+              patch = input.clone().text().then(
+                body => !disposed && !signal?.aborted ? rewrite(body, request, turn) : undefined,
+                () => !disposed && !signal?.aborted ? rewrite(undefined, request, turn) : undefined,
+              );
+            } catch {
+              patch = rewrite(undefined, request, turn);
+            }
+          } else patch = rewrite(undefined, request, turn);
           if (patch?.then && signal) patch = waitForWardrobeResult(patch, signal);
         }
       } catch {
@@ -18418,12 +19482,13 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const request = requests.get(this);
       const turn = currentTurn();
       if (request?.job && !disposed) throw new P.DOMException('请求已开始发送。', 'InvalidStateError');
-      if (disposed || !turn || !request || request.internal || this.readyState !== 1 || typeof body !== 'string' || !mainChatSendingEnabled()) {
+      if (disposed || !turn || !request || request.internal || this.readyState !== 1 || !mainChatSendingEnabled()) {
         return originals.send.apply(this, arguments);
       }
       let patch;
       try {
-        patch = rewrite(body, { nested: request.path === MAIN_CHAT_BAIBAOKU_PATH, synchronous: request.synchronous }, turn);
+        patch = rewrite(typeof body === 'string' ? body : undefined,
+          { source: 'xhr', nested: request.path === MAIN_CHAT_BAIBAOKU_PATH, synchronous: request.synchronous }, turn);
       } catch {
         patch = undefined;
       }
@@ -18466,6 +19531,32 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   const MAIN_CHAT_BODY_TTL_MS = 2 * 60 * 1000;
   const MAIN_CHAT_BODY_LIMIT = 20;
   const MAIN_CHAT_BODY_BYTES = 4 * 1024 * 1024;
+  const MAIN_CHAT_LOG_SOURCES = {
+    turn: '主聊天轮次', chatEvent: '酒馆聊天补全事件', textEvent: '酒馆生成参数事件', fetch: 'Fetch', xhr: 'XHR',
+  };
+  // 只保存固定代码。每个入口保留核对进度最远的线索，后来的后台请求不会覆盖正文核对的结果。
+  const MAIN_CHAT_LOG_REASONS = {
+    REQUEST_NOT_OBSERVED: { rank: 0, stage: '观察请求', title: '未观察到可核对的请求',
+      body: '衣柜已收到玩家输入，但未观察到可用于核对的酒馆生成事件或网络请求。' },
+    REQUEST_BODY_UNREADABLE: { rank: 1, stage: '读取请求体', title: '无法读取生成请求体',
+      body: '衣柜看到了生成请求，但未能读取可用于核对的请求体。' },
+    REQUEST_JSON_INVALID: { rank: 2, stage: '解析请求体', title: '请求体无法解析为 JSON',
+      body: '衣柜读到了生成请求体，但无法将它解析为 JSON。' },
+    REQUEST_TYPE_MISMATCH: { rank: 3, stage: '核对生成类型', title: '生成类型与本轮不符',
+      body: '衣柜看到了待发送的请求，但请求的生成类型与本轮主聊天不同。' },
+    REQUEST_UNCORRELATED: { rank: 4, stage: '核对请求归属', title: '无法确认请求属于本轮主聊天',
+      body: '衣柜看到了待发送的请求，但缺少足以确认请求属于本轮主聊天的证据。' },
+    REQUEST_FORMAT_UNSUPPORTED: { rank: 5, stage: '识别请求格式', title: '无法识别生成请求格式',
+      body: '衣柜看到了待发送的请求，但没有找到可用于核对的消息列表或文本字段。' },
+    REQUEST_INPUT_MISMATCH: { rank: 6, stage: '核对玩家输入', title: '请求正文与本轮输入不匹配',
+      body: '衣柜已收到玩家输入，也看到了待发送的请求，但没能在请求里核对到这条消息。' },
+    REQUEST_CHECK_FAILED: { rank: 0, stage: '核对生成请求', title: '核对生成请求失败',
+      body: '衣柜在核对生成请求时遇到异常。' },
+    PATCH_BUILD_FAILED: { rank: 0, stage: '组装衣柜内容', title: '组装衣柜内容失败',
+      body: '衣柜已确认本轮请求，但组装服饰资料时遇到异常。' },
+    PATCH_WRITE_FAILED: { rank: 0, stage: '写入生成请求', title: '写入生成请求失败',
+      body: '衣柜已组装服饰资料，但写入生成请求时遇到异常。' },
+  };
   const MAIN_CHAT_TRIAL_LABEL = '试选备选 · 供比较与讨论，保持现有穿戴';
   const MAIN_CHAT_REFERENCE_NOTE = '这些服饰资料供本轮剧情参考。请遵守使用范围和人物绑定，并以剧情中实际发生的穿戴为准。'
     + '如果本轮没有实际穿戴，沿用现有穿着。';
@@ -18496,21 +19587,27 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * @param {object[]} groups 前两组是酒馆玩家和当前角色，之后是按名识别的剧情人物。
    * @param {{name: string, description?: string}[]} outfits 当前穿戴或可供备选的服饰。
    * @param {string} [wearer] 已通过服饰确认的剧情称呼。模板中的当前角色名也用此称呼。
+   * @param {boolean} [listNames] 衣柜图片模板的名称占位符需要列出对应候选。
    * @returns {string} 可以直接加入请求的文字。
    */
-  function renderMainChatRole(template, group, groups, outfits, wearer = group.wearer) {
+  function renderMainChatRole(template, group, groups, outfits, wearer = group.wearer, listNames = false) {
     const wardrobe = outfits.map(({ name, description }, index) =>
       (index + 1) + '. ' + name + (description ? '：' + description : '')).join('\n');
     const fields = {
       user: group.role === 'user' ? wearer : groups[0].wearer,
       charName: group.role === 'char' ? wearer : groups[1].wearer,
       wearer, count: String(outfits.length),
-      name: outfits.length === 1 ? outfits[0].name : '',
+      name: listNames ? outfits.map(({ name }) => name).join('、') : outfits.length === 1 ? outfits[0].name : '',
       description: outfits.length === 1 ? outfits[0].description ?? '' : '',
       wardrobe, outfits: wardrobe,
     };
     return template.replace(MAIN_CHAT_TEMPLATE_FIELDS, (_, field) => fields[field]).trim();
   }
+
+  /**
+   * 本轮选中的图片提示词及图号配置。以稳定编号标识 2 号，允许编辑其文案。
+   * @typedef {{text: string, numbered: boolean}} MainChatImageTemplate
+   */
 
   /**
    * 为指定资料生成中性标签，适用于仅图或仅文的请求。
@@ -18531,8 +19628,8 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   }
 
   /**
-   * 分别渲染点名、试选与自主选择资料，明确每份列表的穿戴者和用途。
-   * @param {object[]} groups 两方命中的目标。
+   * 渲染服饰资料和本轮脱下的提示，保留各自的穿戴者和用途。
+   * @param {object[]} groups 按人物分组的服饰目标与脱下记录。
    * @param {object} templates 本轮角色模板。
    * @param {Set<object>} sentTargets 收集实际渲染出服饰资料的目标。
    * @param {object[]} [references] 指定选装独立参考资料。省略时沿用额外 API 的模板分组。
@@ -18544,6 +19641,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     for (const group of groups) {
       const text = [];
       if (group.cleared) text.push(group.wearer + ' 本轮已清空已记录的衣柜穿戴，其余衣着沿用剧情。');
+      else if (group.removed?.length) text.push(group.wearer + ' 本轮脱下「' + group.removed.join('」「') + '」。');
       const described = describedOnce ?? new Set();
       for (const target of group.targets) {
         const { alternatives, choice, items, wearer = group.wearer } = target;
@@ -18600,11 +19698,9 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    */
   function mainChatLocalImage(turn, path) {
     if (!turn.imageReads.has(path)) {
-      // 同轮信号可跨多次组装复用，轮次结束或读图超时会释放兼容监听。
-      turn.imageSignal ??= composeWardrobeAbortSignals([
-        turn.controller.signal, P.AbortSignal.timeout(MAIN_CHAT_IMAGE_TIMEOUT_MS),
-      ]).signal;
-      const signal = turn.imageSignal;
+      // 同一轮的多次组装共享时限，结束该轮时一起清理读图计时器。
+      turn.imageRequest ??= createWardrobeTimedRequest(MAIN_CHAT_IMAGE_TIMEOUT_MS, [turn.controller.signal]);
+      const { signal } = turn.imageRequest;
       turn.imageReads.set(path, readWardrobeAiImages([path], signal).then(
         ([{ mime, base64 }]) => 'data:' + mime + ';base64,' + base64,
         () => {
@@ -18621,33 +19717,40 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
 
   /**
    * 以最终 URL 合并实际发送的图片，合并后仍保留每个角色和卡片的标签。
-   * @param {object[]} references 带角色标签及原始路径的图片引用。
+   * @param {{label: string, target: object, itemId: string, numbered: boolean}[]} references 按候选顺序收集的图片引用。
    * @param {string[]} urls 与引用一一对应的可发送地址。
    * @param {Set<object>} sentTargets 收集图片成功可用的点名和备选目标。
-   * @param {Map<object, Set<string>>} picturedItems 按自选或参考目标记录实际有图的服饰 ID。
+   * @param {Map<object, Set<string>>} picturedItems 按候选或参考目标记录实际有图的服饰 ID。
    * @returns {object[]} 可追加到用户消息的分组多模态块。
    */
   function groupMainChatImages(references, urls, sentTargets, picturedItems) {
     const byUrl = new Map();
     let hasPinnedReference = false;
-    for (const [index, { label, target, itemId }] of references.entries()) {
+    let numberedList = false;
+    for (const [index, { label, target, itemId, numbered }] of references.entries()) {
       const url = urls[index];
       if (!url) continue;
       if (!byUrl.has(url)) byUrl.set(url, new Set());
       byUrl.get(url).add(label);
-      if (target.choice || target.reference) {
+      numberedList ||= numbered;
+      if (target.alternatives || target.reference) {
         if (!picturedItems.has(target)) picturedItems.set(target, new Set());
         picturedItems.get(target).add(itemId);
         hasPinnedReference ||= Boolean(target.reference);
-      } else sentTargets.add(target);
+      }
+      if (!target.choice && !target.reference) sentTargets.add(target);
     }
     if (!byUrl.size) return [];
-    const blocks = [{ type: 'text', text: '\n\n=== 穿搭图片参考 ===' }];
+    const blocks = [{ type: 'text', text: '\n\n=== 穿搭图片参考 ==='
+      + (numberedList ? '\n候选清单（图号对应各条之后的图片）' : '') }];
     if (hasPinnedReference) {
       blocks.push({ type: 'text', text: '\n' + MAIN_CHAT_REFERENCE_NOTE });
     }
+    // 先跳过失败图片并合并相同资源，再生成连续的图号，多个引用便会共享同一编号。
+    let imageNumber = 0;
     for (const [url, labels] of byUrl) {
-      blocks.push({ type: 'text', text: '\n' + [...labels].join('\n') }, { type: 'image_url', image_url: { url } });
+      const prefix = numberedList ? '\n图 ' + (++imageNumber) + '\n' : '\n';
+      blocks.push({ type: 'text', text: prefix + [...labels].join('\n') }, { type: 'image_url', image_url: { url } });
     }
     blocks.push({ type: 'text', text: '\n=== 穿搭图片结束 ===' });
     return blocks;
@@ -18657,14 +19760,14 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * 按角色模板标注引用，选择每张卡的正面图或备用背面图。
    * @param {object} turn 本轮图片读取及取消状态。
    * @param {object[]} groups 本轮用于主聊天的服饰分组。
-   * @param {object} templates 本轮角色模板。
+   * @param {{single: MainChatImageTemplate, wardrobe: MainChatImageTemplate}} templates 本轮图片模板。
    * @param {boolean} synchronous 是否只能使用即时可用的地址。
    * @param {Set<object>} sentTargets 收集完成分组的单件图片目标。
-   * @param {Map<object, Set<string>>} picturedItems 收集真正有可发送图片的自选和参考资料。
+   * @param {Map<object, Set<string>>} picturedItems 收集真正有可发送图片的候选和参考资料。
    * @param {object[]} [pinnedReferences] 指定选装的备选、试穿和待定资料。
    * @returns {object[]|Promise<object[]>} 已按最终 URL 去重的多模态块。
    */
-  function buildMainChatImages(turn, groups, templates, synchronous, sentTargets, picturedItems, pinnedReferences) {
+  function buildMainChatImages(turn, groups, { single, wardrobe }, synchronous, sentTargets, picturedItems, pinnedReferences) {
     const references = [];
     const urls = [];
     let waitsForFile = false;
@@ -18673,36 +19776,40 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
      * @param {object} item 对应服饰卡片。
      * @param {object} target 本轮发送目标。
      * @param {() => string} readLabel 图片可发时使用的标签。
+     * @param {boolean} [numbered] 该引用使用的模板是否依赖图号。
      * @returns {void}
      */
-    function addImage(item, target, readLabel) {
+    function addImage(item, target, readLabel, numbered = false) {
       const url = item.frontImg || itemImageUrl(item, '正面视图') || item.backImg || itemImageUrl(item, '背面视图');
       if (!url) return;
       const local = url.startsWith(USER_IMAGE_ROOT);
       if (local && synchronous) return;
-      references.push({ label: readLabel(), target, itemId: item.id });
+      references.push({ label: readLabel(), target, itemId: item.id, numbered });
       urls.push(local ? mainChatLocalImage(turn, url) : url);
       waitsForFile ||= local;
     }
     for (const group of groups) {
       for (const target of group.targets) {
         const { alternatives, items, wearer = group.wearer } = target;
-        const heading = alternatives && !target.choice
-          ? renderMainChatRole(templates.imageWardrobe, group, groups, items.map(({ title }) => ({ name: title })), wearer)
+        // 衣柜 2 号汇总在读图完成后生成，候选数量和名称只取实际有图的卡片。
+        const summarized = alternatives && (target.choice || wardrobe.numbered);
+        const heading = alternatives && !summarized
+          ? renderMainChatRole(wardrobe.text, group, groups, items.map(({ title }) => ({ name: title })), wearer, true)
           : '';
+        const numbered = summarized || heading ? wardrobe.numbered : single.numbered;
         for (const item of items) {
           addImage(item, target,
             /** @returns {string} 只为存在的图片保留模板标签。 */
             () => {
               const name = item.title;
-              const templateLabel = target.choice ? '' : heading
+              const templateLabel = summarized ? '' : heading
                 ? heading + ' · 「' + name + '」'
-                : renderMainChatRole(templates.imageSingle, group, groups, [{ name }], wearer);
+                : renderMainChatRole(single.text, group, groups, [{ name }], wearer);
               // 自定义模板可以省略角色或标题，但共享图仍须保留完整的归属。
               const label = templateLabel.includes(wearer) && templateLabel.includes(name)
                 ? templateLabel : wearer + '「' + name + '」' + (templateLabel ? ' · ' + templateLabel : '');
               return target.trial ? MAIN_CHAT_TRIAL_LABEL + ' · ' + label : label;
-            });
+            }, numbered);
         }
       }
     }
@@ -18718,28 +19825,29 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   }
 
   /**
-   * 在合并后的图片前为每个人物渲染一次候选模板。图片实际可用后再计数，避免重复整份列表。
-   * @param {object[]} blocks 已按图片地址去重的块。
-   * @param {Map<object, Set<string>>} sentChoices 每个人物有可发送图片的候选。
+   * 按实际有图的卡片汇总自选与 2 号试选说明，每组渲染一次模板。
+   * @param {Map<object, Set<string>>} picturedItems 每组实际有可发送图片的候选。
    * @param {object[]} groups 按 User、Char 排列的发送分组。
-   * @param {string} template 保存的候选图片模板。
-   * @returns {void}
+   * @param {MainChatImageTemplate} template 本轮选中的衣柜图片模板。
+   * @returns {{choice: string, trial: string}} 自选与试选各自的候选说明，缺少图片时对应字段为空。
    */
-  function labelMainChatChoiceImages(blocks, sentChoices, groups, template) {
-    if (!sentChoices.size) return;
-    const headings = [];
+  function buildMainChatCandidateImageHeadings(picturedItems, groups, template) {
+    if (!picturedItems.size) return { choice: '', trial: '' };
+    const choices = [];
+    const trials = [];
     for (const group of groups) {
       for (const target of group.targets) {
-        const ids = sentChoices.get(target);
-        if (!ids) continue;
+        const ids = picturedItems.get(target);
+        if (!ids || !target.choice && !template.numbered) continue;
         const wearer = target.wearer ?? group.wearer;
         const outfits = [];
         for (const { id, title } of target.items) if (ids.has(id)) outfits.push({ name: title });
-        const heading = renderMainChatRole(template, group, groups, outfits, wearer);
-        headings.push(wearer + ' · ' + MAIN_CHAT_CHOICE_LABEL + (heading ? '\n' + heading : ''));
+        const heading = renderMainChatRole(template.text, group, groups, outfits, wearer, true);
+        if (target.choice) choices.push(wearer + ' · ' + MAIN_CHAT_CHOICE_LABEL + (heading ? '\n' + heading : ''));
+        else trials.push(MAIN_CHAT_TRIAL_LABEL + '\n' + heading);
       }
     }
-    blocks.splice(1, 0, { type: 'text', text: '\n' + headings.join('\n\n') });
+    return { choice: choices.join('\n\n'), trial: trials.join('\n\n') };
   }
 
   /**
@@ -18773,11 +19881,16 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * @param {object} payload 宿主当前构建的生成载荷。
    * @param {string} key 当前载荷的消息或文本字段。
    * @param {string} position 已保存的文字位置。
-   * @param {string} text 本轮服饰文字。
-   * @param {object[]} images 已准备好的多模态图片块。
+   * @param {object} content 本轮准备发送的图文资料与自选提示词。
+   * @param {string} content.text 本轮服饰文字。
+   * @param {object[]} content.images 本次组装的多模态图片块，写入时插入候选说明。
+   * @param {boolean} content.hasTextChoices 服饰文字是否含有自选候选。
+   * @param {string} content.choiceImageHeading 自选候选图片说明。
+   * @param {string} content.choicePrompt 本轮自选提示词，有候选时才提供。
    * @returns {object|undefined} 可以提交的载荷改动，含日志使用的文字位置。
    */
-  function formatMainChatPatch(payload, key, position, text, images) {
+  function formatMainChatPatch(payload, key, position, { text, images, hasTextChoices, choiceImageHeading, choicePrompt }) {
+    if (hasTextChoices && choicePrompt) text += '\n\n' + choicePrompt;
     if (key !== 'messages') {
       const original = payload[key];
       if (!text || typeof original !== 'string') return;
@@ -18795,6 +19908,11 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const message = messages[index];
       const content = typeof message?.content === 'string' ? [{ type: 'text', text: message.content }] : message?.content;
       if (Array.isArray(content)) {
+        if (choiceImageHeading) {
+          // 按实际写入结果决定提示词放在哪一处，图文同发时保留一份。
+          const heading = textPosition && hasTextChoices ? choiceImageHeading : choiceImageHeading + '\n\n' + choicePrompt;
+          images.splice(1, 0, { type: 'text', text: '\n' + heading });
+        }
         messages[index] = { ...message, content: [...content, ...images] };
         return { key, value: messages, text: textPosition ? text : '', textPosition, images };
       }
@@ -18862,12 +19980,19 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    */
   function prepareMainChatPatch(payload, turn, synchronous = false) {
     const key = mainChatPayloadKey(payload);
-    const { position, contentType } = settings.send;
+    const { position, contentType, extraApiMode, selectionPrompts, activeSelectionPromptId } = settings.send;
     if (!key) return;
     turn.payloadVerified = true;
-    const extra = settings.send.extraApiMode === 'extra_api';
+    const extra = extraApiMode === 'extra_api';
     if (extra && synchronous) return;
-    const templates = settings.roleTemplates;
+    // 在本轮开始时固定各模板的选中文本，后续异步读图仍使用同一份选择。
+    const { imageSingle, imageWardrobe, ...roleTextTemplates } = settings.roleTemplates;
+    const templates = Object.fromEntries(Object.entries(roleTextTemplates)
+      .map(([key, group]) => [key, activePromptText(group)]));
+    const imageTemplates = {
+      single: { text: activePromptText(imageSingle), numbered: imageSingle.activeId === ROLE_TEMPLATE_PROMPT_2_ID },
+      wardrobe: { text: activePromptText(imageWardrobe), numbered: imageWardrobe.activeId === ROLE_TEMPLATE_PROMPT_2_ID },
+    };
 
     /** @param {{groups: object[], references?: object[], wearRecord?: object}} selection 选装结果。 @returns {object|undefined|Promise<object|undefined>} 图文注入及待确认穿戴。 */
     function format({ groups, references, wearRecord }) {
@@ -18876,15 +20001,24 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const imageTargets = new Set();
       const picturedItems = new Map();
       const text = contentType === 'image' ? '' : buildMainChatText(groups, templates, textTargets, references);
+      const hasTextChoices = !extra && textTargets.size > 0
+        && groups.some(({ targets }) => targets.some(target => target.choice && textTargets.has(target)));
       const canAttach = key === 'messages' && payload.messages.some(message => message?.role === 'user');
       const images = canAttach && contentType !== 'text'
-        ? buildMainChatImages(turn, groups, templates, synchronous, imageTargets, picturedItems, references) : [];
+        ? buildMainChatImages(turn, groups, imageTemplates, synchronous, imageTargets, picturedItems, references) : [];
 
       /** 只用实际放进请求的单件卡片准备穿戴记录。 @param {object[]} blocks 已准备好的图片块。 @returns {object|undefined} 实际插入的载荷和本轮穿戴变更。 */
       const finish = blocks => {
         if (turn.controller.signal.aborted) return;
-        labelMainChatChoiceImages(blocks, picturedItems, groups, templates.imageWardrobe);
-        const patch = formatMainChatPatch(payload, key, position, text, blocks);
+        const { choice: choiceImageHeading, trial: trialImageHeading } = buildMainChatCandidateImageHeadings(picturedItems, groups, imageTemplates.wardrobe);
+        if (trialImageHeading) blocks.splice(1, 0, { type: 'text', text: '\n' + trialImageHeading });
+        // 选衣正文也用于独立接口。这里只给主聊天提供挑选参考，约束在本轮自选候选内。
+        const choicePrompt = hasTextChoices || choiceImageHeading
+          ? '=== 衣柜自选参考 ===\n以下规则仅用于本轮标记为「自选候选」的人物和服饰。结合本轮要求从候选中挑选，并继续正常回复剧情。\n'
+            + activePromptText({ prompts: selectionPrompts, activeId: activeSelectionPromptId }) + '\n=== 自选参考结束 ==='
+          : '';
+        const patch = formatMainChatPatch(payload, key, position,
+          { text, images: blocks, hasTextChoices, choiceImageHeading, choicePrompt });
         // 额外选装可明确清空，或在仅发图时选中无图卡。只要主回复完成，就能确认这类变化。
         if (extra) return wearRecord ? { ...patch, wearRecord } : patch;
         if (!patch) {
@@ -19001,22 +20135,64 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   }
 
   /**
+   * 为当前轮次保存入口可观察到的最远核对进度。宿主的两种生成事件共用一个名额。
+   * @param {object} turn 候选请求所属的轮次。
+   * @param {keyof typeof MAIN_CHAT_LOG_SOURCES} source 观察到请求的入口。
+   * @param {keyof typeof MAIN_CHAT_LOG_REASONS} code 核对停下的原因。
+   * @returns {false} 当前候选未通过核对。
+   */
+  function rememberMainChatRequestFailure(turn, source, code) {
+    if (!turn.payloadVerified) {
+      const key = source === 'chatEvent' || source === 'textEvent' ? 'event' : source;
+      const previous = turn.requestFailures[key];
+      if (!previous || MAIN_CHAT_LOG_REASONS[code].rank > MAIN_CHAT_LOG_REASONS[previous.code].rank) {
+        turn.requestFailures[key] = { source, code };
+      }
+    }
+    return false;
+  }
+
+  /**
+   * 用最具体的观察结果生成警告，其余入口的结果留在可复制的详情里。
+   * @param {{source: keyof typeof MAIN_CHAT_LOG_SOURCES, code: keyof typeof MAIN_CHAT_LOG_REASONS}[]} failures 本轮观察到的失败。
+   * @param {boolean} [injection] 是否为单次入口的注入异常，可能还有其他入口可以接手。
+   * @returns {void}
+   */
+  function recordMainChatDiagnostic(failures, injection = false) {
+    if (!failures.length) failures.push({ source: 'turn', code: 'REQUEST_NOT_OBSERVED' });
+    failures.sort((a, b) => MAIN_CHAT_LOG_REASONS[b.code].rank - MAIN_CHAT_LOG_REASONS[a.code].rank);
+    const [first] = failures;
+    const { title, body } = MAIN_CHAT_LOG_REASONS[first.code];
+    const message = injection ? '入口为 ' + MAIN_CHAT_LOG_SOURCES[first.source] + '。' + body + '酒馆仍可继续发送。'
+      : body + '本轮未附带衣柜内容。';
+    recordWardrobeLog('warning', title, message, {
+      scope: 'main-chat',
+      outcomes: failures.map(({ source, code }) => ({
+        source: MAIN_CHAT_LOG_SOURCES[source], code, stage: MAIN_CHAT_LOG_REASONS[code].stage,
+        reason: MAIN_CHAT_LOG_REASONS[code].title,
+      })),
+    });
+  }
+
+  /**
    * 将请求文字与已确认的楼层交叉核对。原生文本补全缺少角色数组，只在事件来源明确时采用正文证据。
    * @param {object} payload 当前待发送的参数。
    * @param {object} turn 候选请求所属的主聊天轮次。
    * @param {object} input 确认过身份、待核对请求正文的玩家楼层。
-   * @param {string} source 对应宿主事件或网络请求。
+   * @param {keyof typeof MAIN_CHAT_LOG_SOURCES} source 对应宿主事件或网络入口。
    * @param {boolean} sameSignal 网络请求是否使用该轮已知的宿主信号。
    * @param {string|undefined} type 嵌套请求可以用外层生成类型佐证。
    * @returns {boolean} 是否可以使用本轮点名。
    */
   function matchesMainChatPayload(payload, turn, input, source, sameSignal = false, type = payload?.type) {
-    if (payload?.dryRun === true || (type !== undefined && type !== turn.type)) return false;
-    if (turn.ambiguousType && !sameSignal) return false;
-    if (source === 'chatEvent' && type !== turn.type) return false;
+    if (payload?.dryRun === true) return false;
+    if (type !== undefined && type !== turn.type) return rememberMainChatRequestFailure(turn, source, 'REQUEST_TYPE_MISMATCH');
+    if (turn.ambiguousType && !sameSignal || source === 'chatEvent' && type !== turn.type) {
+      return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
+    }
     const key = mainChatPayloadKey(payload);
     if (key === 'messages') {
-      if (type !== turn.type && !sameSignal) return false;
+      if (type !== turn.type && !sameSignal) return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
       let matches = 0;
       let lastMatches = false;
       for (const message of payload.messages) {
@@ -19027,11 +20203,15 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         if (lastMatches) matches++;
       }
       // 预设可能在真实用户输入后放置新的 User 指令，只将请求内容用于核对已确认的玩家楼层。
-      return lastMatches || matches === 1;
+      return lastMatches || matches === 1 || rememberMainChatRequestFailure(turn, source, 'REQUEST_INPUT_MISMATCH');
     }
-    if (!key || (source === 'transport' && !sameSignal) || (type === undefined && turn.mixed && !sameSignal)) return false;
+    if (!key) return rememberMainChatRequestFailure(turn, source, 'REQUEST_FORMAT_UNSUPPORTED');
+    if (!sameSignal && (source === 'fetch' || source === 'xhr' || type === undefined && turn.mixed)) {
+      return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
+    }
     const text = normalizeMainChatInput(payload[key]);
-    return text.includes(input.normalized) || Boolean(input.plotNormalized && text.includes(input.plotNormalized));
+    return text.includes(input.normalized) || Boolean(input.plotNormalized && text.includes(input.plotNormalized))
+      || rememberMainChatRequestFailure(turn, source, 'REQUEST_INPUT_MISMATCH');
   }
 
   /**
@@ -19106,6 +20286,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       active = undefined;
       if (!previous) return;
       previous.controller.abort();
+      previous.imageRequest?.dispose();
       previous.recentInjectedBodies.clear();
       previous.eventPayloads.clear();
       previous.imageReads.clear();
@@ -19158,7 +20339,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const turn = active = {
         id: Symbol(), type, context: { chatId, name1, name2 }, boundary: chat.length, streamingProcessor,
         controller: new P.AbortController(), hostSignal: options.signal, mixed: false,
-        eventPayloads: new Map(), recentInjectedBodies: new Map(), bodyBytes: 0, imageReads: new Map(),
+        eventPayloads: new Map(), recentInjectedBodies: new Map(), bodyBytes: 0, imageReads: new Map(), requestFailures: {},
       };
       if (options.signal) options.signal.addEventListener('abort', cancel, { once: true, signal: turn.controller.signal });
       if (type === 'normal') {
@@ -19247,7 +20428,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         const { text } = turn.input;
         // 只在请求未通过核对时检查指定意图，普通聊天保持安静。
         if (!streamStopped && (settings.send.extraApiMode === 'extra_api' || selectMainChatOutfits(text, context).outcome)) {
-          recordWardrobeLog('warning', '未能确认本轮主聊天请求', '已收到玩家输入，但未能核对酒馆的生成请求，本轮未发送衣柜内容。');
+          recordMainChatDiagnostic(Object.values(turn.requestFailures));
         }
       }
       cancel();
@@ -19284,22 +20465,26 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     /**
      * 在其他监听用到请求前提交补丁并记录结果，同一对象的重复回调只允许成功一次。
      * @param {object} payload 宿主事件的请求参数。
-     * @param {string} source 事件来源。
+     * @param {'chatEvent'|'textEvent'} source 宿主生成事件来源。
      * @returns {Promise<void>} 组装结束，或保持原请求。
      */
     async function onPayload(payload, source) {
       const turn = active;
+      let failure = 'REQUEST_CHECK_FAILED';
       try {
         const input = requestInput(turn);
         if (!input || payload?.[MAIN_CHAT_INJECTED] || !matchesMainChatPayload(payload, turn, input, source)) return;
         turn.input = input;
+        failure = 'PATCH_BUILD_FAILED';
         const patch = await prepareMainChatPatch(payload, turn);
+        failure = 'REQUEST_CHECK_FAILED';
         if (!patch || turn.input !== input || !live(turn) || payload[MAIN_CHAT_INJECTED]
           || !matchesMainChatPayload(payload, turn, input, source)) return;
         if (!patch.key) {
           turn.wearRecord = patch.wearRecord;
           return;
         }
+        failure = 'PATCH_WRITE_FAILED';
         Object.defineProperty(payload, MAIN_CHAT_INJECTED, { value: turn.id, configurable: true });
         try {
           payload[patch.key] = patch.value;
@@ -19314,47 +20499,68 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         turn.wearRecord = patch.wearRecord;
         recordMainChatInjection(turn, patch);
       } catch {
-        reportInjectionFailure(turn);
+        reportInjectionFailure(turn, source, failure);
       }
     }
 
     /**
      * 主聊天会继续发送；同一轮的异常只记录一次，正常取消和失效不留故障记录。
      * @param {object|undefined} turn 本次尝试对应的主聊天轮次。
+     * @param {keyof typeof MAIN_CHAT_LOG_SOURCES} source 失败的注入入口。
+     * @param {keyof typeof MAIN_CHAT_LOG_REASONS} code 发生异常的步骤。
      * @returns {void}
      */
-    function reportInjectionFailure(turn) {
+    function reportInjectionFailure(turn, source, code) {
       if (!live(turn) || turn.injectionWarningLogged) return;
       turn.injectionWarningLogged = true;
-      recordWardrobeLog('warning', '主 API 注入', '组装或写入衣柜内容时失败，主聊天将继续。');
+      recordMainChatDiagnostic([{ source, code }], true);
     }
 
     /**
      * 为网络层提供经过轮次验证的请求改写，并记录已匹配请求的注入结果。
-     * @param {string} body 原始 JSON 请求体。
-     * @param {object} request 网络层已核查的元信息。
+     * @param {string|undefined} body 原始请求体，无法读取时为空。
+     * @param {{source: 'fetch'|'xhr', nested: boolean, signal?: AbortSignal, synchronous: boolean}} request 网络层已核查的元信息。
      * @param {object} turn 原始网络调用时确认的轮次。
      * @returns {string|undefined|Promise<string|undefined>} 无改动时由网络层转发原始字节。
      */
-    function rewrite(body, { nested, signal, synchronous }, turn) {
+    function rewrite(body, { source, nested, signal, synchronous }, turn) {
       const input = requestInput(turn);
       if (!input) return;
+      if (body === undefined) {
+        rememberMainChatRequestFailure(turn, source, 'REQUEST_BODY_UNREADABLE');
+        return;
+      }
       updateMainChatBodies(turn);
       if (turn.recentInjectedBodies.has(body)) return;
-      const root = JSON.parse(body);
+      let root;
+      try {
+        root = JSON.parse(body);
+      } catch {
+        rememberMainChatRequestFailure(turn, source, 'REQUEST_JSON_INVALID');
+        return;
+      }
+      if (root?.dryRun === true) return;
       const payload = nested ? root?.generate : root;
-      if (!payload || typeof payload !== 'object' || Array.isArray(payload) || root.dryRun === true) return;
+      if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+        rememberMainChatRequestFailure(turn, source, 'REQUEST_FORMAT_UNSUPPORTED');
+        return;
+      }
       // 百宝库自身同时提交保存任务时带有 chatId，可以用于核对缺少 type 的聊天载荷。
       const savedChatId = nested ? root.save?.chatId : undefined;
-      if (savedChatId && savedChatId !== turn.context.chatId) return;
+      if (savedChatId && savedChatId !== turn.context.chatId) {
+        rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
+        return;
+      }
       const serialized = nested ? JSON.stringify(payload) : body;
       if (wasMainChatInjected(turn, payload, serialized)) return;
       const { streamingProcessor } = P.SillyTavern.getContext();
       const sameSignal = Boolean(signal && (signal === turn.hostSignal || (streamingProcessor !== turn.streamingProcessor
         && streamingProcessor?.type === turn.type && signal === streamingProcessor.abortController?.signal)));
       const type = payload.type ?? (nested ? root.type ?? (savedChatId === turn.context.chatId ? turn.type : undefined) : undefined);
-      if (!matchesMainChatPayload(payload, turn, input, 'transport', sameSignal, type)) return;
+      if (!matchesMainChatPayload(payload, turn, input, source, sameSignal, type)) return;
       turn.input = input;
+      // 同一轮的多个入口可以并行，异常阶段只跟随当前这一次组装和写入。
+      let failure = 'PATCH_BUILD_FAILED';
       /** 提交序列化改动，或在主请求放行时记录没有可发送内容。 @param {object|undefined} patch 本轮计算出的请求改动。 @returns {string|undefined} 可替换的 JSON 请求体。 */
       const finish = patch => {
         if (turn.input !== input || !live(turn) || signal?.aborted) return;
@@ -19367,6 +20573,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           turn.wearRecord = patch.wearRecord;
           return;
         }
+        failure = 'PATCH_WRITE_FAILED';
         Object.defineProperty(payload, MAIN_CHAT_INJECTED, { value: turn.id });
         payload[patch.key] = patch.value;
         const result = JSON.stringify(root);
@@ -19381,10 +20588,10 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         const patch = prepareMainChatPatch(payload, turn, synchronous);
         return patch?.then ? patch.then(finish).catch(
           /** 异步注入失败时保留网络层原有放行行为。 @returns {undefined} 使用原请求。 */
-          () => { if (!signal?.aborted) reportInjectionFailure(turn); },
+          () => { if (!signal?.aborted) reportInjectionFailure(turn, source, failure); },
         ) : finish(patch);
       } catch {
-        if (!signal?.aborted) reportInjectionFailure(turn);
+        if (!signal?.aborted) reportInjectionFailure(turn, source, failure);
       }
     }
 
