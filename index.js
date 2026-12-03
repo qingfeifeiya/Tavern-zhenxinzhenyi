@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      2.3.8
+// @version      2.4.0
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -205,7 +205,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const ALL_WARDROBES_LABEL = '所有衣柜';
   const WARDROBE_GROUP_LABEL = '组合衣柜';
   // 构建时自动同步入口头部 @version；本地完整脚本读取本体头部的 @version，远程加载直接使用本体内置的构建版本号。
-  const WARDROBE_BUILD_VERSION = '2.3.8';
+  const WARDROBE_BUILD_VERSION = '2.4.0';
   /**
    * 解析当前运行脚本的版本号（不含前缀 V）。
    * 仅当脚本源码包含衣柜本体标记（本地完整安装）时读取顶部 `@version`；
@@ -4873,6 +4873,7 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   const OUTFIT_MANAGER_IMAGE_PREFIX = '/api/plugins/outfit-manager/images/';
   const OUTFIT_MANAGER_SHARED_KEY = '__shared__';
   const OUTFIT_MANAGER_SHARED_NAME = '通用衣柜';
+  const OUTFIT_MANAGER_PLAYER_NAME = '玩家衣柜';
   const OUTFIT_MANAGER_CHARACTERS_TYPE = 'chars_all';
   const ADDON_CATEGORIES = new Map([
     ['tops', ['上装', 'top']], ['bottoms', ['下装', 'bottom']], ['dresses', ['连衣裙', 'dress']],
@@ -5064,36 +5065,55 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   };
 
   /**
-   * 将全角色备份展开为多个衣柜，逐条转换前保留各分区的身份和启用状态。
-   * @param {object} source 已识别类型的全角色备份。
+   * 给内置分区分配名称，避免与同名角色合并到同一个衣柜。
+   * @param {string} name 内置分区的默认名称。
+   * @param {Set<string>} roleNames 已被角色占用的名称。
+   * @returns {string} 可以独立归档的衣柜名称。
+   */
+  const outfitManagerPartitionName = (name, roleNames) => {
+    if (!roleNames.has(name)) return name;
+    let availableName = `${name}（Outfit Manager）`;
+    for (let suffix = 2; roleNames.has(availableName); suffix++) {
+      availableName = `${name}（Outfit Manager ${suffix}）`;
+    }
+    return availableName;
+  };
+
+  /**
+   * 将 Outfit Manager 的备份分区展开为衣柜，逐条转换前保留来源身份和启用状态。
+   * @param {object} source 已识别的角色分区、次序与原图索引。
    * @param {object} report 导入报告，用于记录无法读取的分区。
+   * @param {object} [player] 旧版整份备份中位于顶层的玩家分区。
    * @returns {object} 原生备份外层结构、外部格式标记与逐条转换函数。
    */
-  const readOutfitManagerCharacters = ({ chars, charNames, _assets }, report) => {
+  const readOutfitManagerCharacters = ({ chars, charNames, _assets }, report, player) => {
     if (!isBackupObject(chars)) throw Error('Outfit Manager 全角色备份的角色分区格式错误。');
-    const keys = Object.keys(chars);
     const orderedKeys = new Set();
     if (Array.isArray(charNames)) {
       for (const key of charNames) {
         if (typeof key === 'string' && key !== OUTFIT_MANAGER_SHARED_KEY && Object.hasOwn(chars, key)) orderedKeys.add(key);
       }
     }
-    for (const key of keys) orderedKeys.add(key);
-    // 通用名称可能也是角色名，预留独立显示名，避免同名匹配把两个分区合并。
-    let sharedName = OUTFIT_MANAGER_SHARED_NAME;
-    if (orderedKeys.has(sharedName)) {
-      sharedName = `${OUTFIT_MANAGER_SHARED_NAME}（Outfit Manager）`;
-      for (let suffix = 2; orderedKeys.has(sharedName); suffix++) {
-        sharedName = `${OUTFIT_MANAGER_SHARED_NAME}（Outfit Manager ${suffix}）`;
-      }
+    for (const key of Object.keys(chars)) orderedKeys.add(key);
+
+    const partitions = [];
+    if (player) partitions.push({
+      name: outfitManagerPartitionName(OUTFIT_MANAGER_PLAYER_NAME, orderedKeys),
+      wardrobeId: 'external:outfit-manager:backup:user', owner: 'User', sourcePartition: player,
+    });
+    for (const key of orderedKeys) {
+      const shared = key === OUTFIT_MANAGER_SHARED_KEY;
+      // 单柜导出和全量备份共用角色分区身份，改名或更换导出方式后仍可查重。
+      partitions.push({
+        name: shared ? outfitManagerPartitionName(OUTFIT_MANAGER_SHARED_NAME, orderedKeys) : key,
+        wardrobeId: `external:outfit-manager:chars_all:${encodeURIComponent(key)}`,
+        owner: shared ? 'both' : 'Char', sourcePartition: chars[key],
+      });
     }
 
     const assets = isBackupObject(_assets) ? _assets : {};
     const data = { format: BACKUP_FORMAT, version: BACKUP_VERSION, wardrobes: [], items: [] };
-    for (const key of orderedKeys) {
-      const shared = key === OUTFIT_MANAGER_SHARED_KEY;
-      const name = shared ? sharedName : key;
-      const sourcePartition = chars[key];
+    for (const { name, wardrobeId, owner, sourcePartition } of partitions) {
       if (!name.trim() || !isBackupObject(sourcePartition)) {
         report.issues.push(`Outfit Manager 衣柜「${name}」的角色分区格式错误。`);
         continue;
@@ -5103,14 +5123,12 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
         report.issues.push(`Outfit Manager 衣柜「${name}」的穿搭、单品或当前穿搭列表格式错误。`);
         continue;
       }
-      // 身份使用原始分区键，文件改名或通用衣柜显示名变化时仍可查重。
-      const wardrobeId = `external:outfit-manager:chars_all:${encodeURIComponent(key)}`;
-      const partition = { wardrobeId, owner: shared ? 'both' : 'Char', activeOutfits: new Set(activeIds) };
+      const partition = { wardrobeId, owner, activeOutfits: new Set(activeIds) };
       data.wardrobes.push({ id: wardrobeId, name });
       for (const record of outfits) data.items.push({ record, partition, kind: 'outfit' });
       for (const record of accessories) data.items.push({ record, partition, kind: 'accessory' });
     }
-    if (keys.length && !data.wardrobes.length) throw Error(report.issues[0]);
+    if (partitions.length && !data.wardrobes.length) throw Error(report.issues[0]);
     /**
      * 使用记录所属分区的上下文转换服饰，单品错误由共同解析入口统计。
      * @param {object} entry 原始服饰及其分区信息。
@@ -5121,7 +5139,7 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   };
 
   /**
-   * 根据外部 JSON 的格式标记建立衣柜，并提供逐条转换函数，使坏记录沿用原生导入报告。
+   * 根据外部 JSON 的格式标记或旧备份结构建立衣柜，使坏记录沿用原生导入报告。
    * @param {unknown} source JSON 解码结果。
    * @param {string|undefined} fileName 直接导入的 JSON 文件名。
    * @param {object} report 导入报告，用于记录无效的外部标签或分区。
@@ -5129,8 +5147,16 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
    */
   const readExternalWardrobeBackup = (source, fileName, report) => {
     if (typeof fileName !== 'string' || !isBackupObject(source)) return;
-    if (source.format === undefined && source.type === OUTFIT_MANAGER_CHARACTERS_TYPE) {
-      return readOutfitManagerCharacters(source, report);
+    if (source.format === undefined) {
+      if (source.type === OUTFIT_MANAGER_CHARACTERS_TYPE) return readOutfitManagerCharacters(source, report);
+      if (source.type === 'char') {
+        const { charName, _assets } = source;
+        if (typeof charName !== 'string' || !charName.trim()) throw Error('Outfit Manager 单角色备份缺少角色名称。');
+        return readOutfitManagerCharacters({ chars: { [charName]: source }, _assets }, report);
+      }
+      // 旧版整份备份没有类型标记，顶层玩家数据与 chars 中的通用及角色数据需要分别读取。
+      if (source.type === undefined && Array.isArray(source.outfits) && Array.isArray(source.accessories)
+        && isBackupObject(source.chars)) return readOutfitManagerCharacters(source, report, source);
     }
     const isOutfitManager = source.format === undefined && source.type === 'user';
     const isAddon = source.format === 'tw-wardrobe' && source.version === 1;
@@ -5192,7 +5218,7 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   };
 
   /**
-   * 读取原生备份或两种外部 JSON，把结构问题逐条记入导入报告。
+   * 读取原生备份或支持的外部 JSON，把结构问题逐条记入导入报告。
    * @param {unknown} source JSON 解码结果。
    * @param {string} [fileName] 直接导入的 JSON 文件名，ZIP 继续使用原生备份格式。
    * @param {Map<string, Blob>} [zipImages] 从 v3 ZIP 读取的图片文件，普通 JSON 不接受这种图片引用。
@@ -5356,7 +5382,7 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   const duplicateTextKey = (item, wardrobeId) => JSON.stringify([wardrobeId, item.title, item.desc ?? '']);
 
   /**
-   * 给全角色备份的来源查重加上目标衣柜范围，避免改变上次导入到其他衣柜的记录。
+   * 给 Outfit Manager 分区来源的查重加上目标衣柜范围，避免改变其他衣柜的记录。
    * @param {string} wardrobeId 实际目标或本地衣柜 ID。
    * @param {string} sourceId 备份中服饰的来源标识。
    * @returns {string} 不会因字段中含分隔符而冲突的索引键。
@@ -5381,7 +5407,7 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   };
 
   /**
-   * 优先按 ID 或来源查重。可选布局的全角色备份限定目标范围，并按内容一对一补查。
+   * 优先按 ID 或来源查重。Outfit Manager 的分区备份限定目标范围，并按内容一对一补查。
    * @param {object} backup 已解析的备份。
    * @param {object} current 当前库存索引。
    * @param {Map<string, string>} destinations 实际导入目标。
@@ -5391,7 +5417,8 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
     const incomingKeys = new Map();
     const candidates = new Map();
     const localBySource = backup.isExternal ? new Map() : undefined;
-    const scoped = backup.externalFormat === OUTFIT_MANAGER_CHARACTERS_TYPE && backup.wardrobes.length > 1;
+    // 单角色备份与全量备份共享分区身份，只能匹配这次选定目标中的记录。
+    const scoped = backup.externalFormat === OUTFIT_MANAGER_CHARACTERS_TYPE;
     const incomingSourceKeys = scoped ? new Set() : undefined;
     for (const { item } of backup.items) {
       const wardrobeId = importWardrobeId(item, destinations);
@@ -6814,8 +6841,8 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .insp-h .back{display:none}
 .gallery-empty{margin:0;color:var(--z400);font-size:var(--wardrobe-size-13)}
 .io-summary{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--z300)}
-:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalCatDeleteConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision):modal{overscroll-behavior:contain}
-:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalCatDeleteConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision)::backdrop{overflow:hidden;overscroll-behavior:contain}
+:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalCatDeleteConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision,#modalWardrobeGroupDelete):modal{overscroll-behavior:contain}
+:is(#modalIO,#modalInspectorLeave,#modalConfirm,#modalCatDeleteConfirm,#modalApiPresetDelete,#modalJailbreak,#modalJailbreakDelete,#modalWardrobePresetConfirm,#modalWardrobePresetExport,#modalBatchVision,#modalWardrobeGroupDelete)::backdrop{overflow:hidden;overscroll-behavior:contain}
 /* 导入的长分类名可在确认框内折行，避免窄屏横向溢出。 */
 #categoryDeletePrompt{font-size:var(--wardrobe-size-12-5);color:var(--z300);overflow-wrap:anywhere}
 .unsaved-dot{display:inline-flex;align-items:center;gap:5px;font-size:var(--wardrobe-size-11);color:var(--amber)}
@@ -8068,6 +8095,17 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     )}
 
     ${modalTpl(
+      'modalWardrobeGroupDelete',
+      '删除组合衣柜',
+      '<p class="io-summary" id="wardrobeGroupDeletePrompt"></p>',
+      `<span></span><div class="action-row">
+        <button type="button" class="btn" data-ui="close-modals" autofocus>取消</button>
+        ${actionBtn('confirm-wardrobe-group-delete', '确认删除', 'danger-solid', 'trash')}
+      </div>`,
+      'sm'
+    )}
+
+    ${modalTpl(
       'modalBatchVision',
       '一键识图',
       `<div class="seg io-tabs" role="group" aria-label="识图方式">
@@ -8731,9 +8769,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     if (!dialog || wardrobeOperationDialog) return;
     if (dialog.id === 'modalJailbreak' && !jailbreakForm.hidden) return showJailbreakList();
     if (dialog.id === 'modalInspectorLeave') inspectorLeaveAction = undefined;
-    // 关闭确认框时释放本次选中的草稿行，避免下次确认沿用旧选择。
+    // 关闭确认框时清除本次删除目标，避免下次确认沿用旧选择。
     if (dialog.id === 'modalCatDeleteConfirm') pendingCategoryDeletion = undefined;
     if (dialog.id === 'modalGalleryTagDeleteConfirm') pendingGalleryTagDeletion = undefined;
+    if (dialog.id === 'modalWardrobeGroupDelete') delete dialog.dataset.groupId;
     if (dialog.id === 'modalPickAddWardrobe') startItemAfterWardrobeChoice = undefined;
     if (dialog.id === 'modalIO') {
       pendingImport = pendingExport = undefined;
@@ -9954,6 +9993,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const wardrobeMgrTabs = wardrobeDialog.querySelectorAll('[data-ui="wardrobe-mgr-tab"]');
   const wardrobeNewGroupButton = wardrobeDialog.querySelector('[data-ui="wardrobe-group-new"]');
   const wardrobeGroupEmpty = $('wardrobeGroupEmpty');
+  const wardrobeGroupDeleteDialog = $('modalWardrobeGroupDelete');
+  wardrobeGroupDeleteDialog.setAttribute('aria-describedby', 'wardrobeGroupDeletePrompt');
 
   /**
    * 同步多衣柜管理弹窗的页签计数、底栏统计以及新建组合按钮可用状态。
@@ -10061,12 +10102,13 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const renderWardrobeGroups = () => {
     wardrobeGroupList.hidden = !WARDROBE_GROUPS.size;
     wardrobeGroupList.innerHTML = Array.from(WARDROBE_GROUPS.values(), ({ id, name, wardrobeIds }) => {
+      const label = escapeHTML(name);
       const isActive = id === wardrobeScope;
       return `<div class="cfg-row wardrobe-row${isActive ? ' is-active' : ''}" data-group-id="${escapeHTML(id)}">
         <div class="wardrobe-label">
           <div class="wardrobe-title-row">
             ${icon('layers', 14)}
-            <b class="wardrobe-name">${escapeHTML(name)}</b>
+            <b class="wardrobe-name">${label}</b>
             ${isActive ? '<span class="wb-active-badge">当前</span>' : ''}
           </div>
           <div class="wardrobe-member-tags">${wardrobeIds.map(key => `<span class="wb-member-pill">${escapeHTML(WARDROBES.get(key).name)}</span>`).join('')}</div>
@@ -10074,7 +10116,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         <div class="action-row wardrobe-actions">
           <button class="btn sm" type="button" data-ui="wardrobe-group-view"${isActive ? ' disabled' : ''}>${isActive ? '当前查看' : '切换查看'}</button>
           ${actionBtn('wardrobe-group-edit', '编辑', 'sm', 'pencil', 12)}
-          <button class="btn sm danger" type="button" data-ui="wardrobe-group-delete">${icon('trash', 12)}删除</button>
+          <button class="btn sm danger" type="button" data-ui="wardrobe-group-delete" aria-label="删除组合衣柜 ${label}">${icon('trash', 12)}删除</button>
         </div>
       </div>`;
     }).join('');
@@ -10300,12 +10342,18 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     return name;
   };
 
-  /** 写入指定的组合更改。省略组合时删除该 ID，若正在查看则回到默认衣柜。 */
-  const saveWardrobeGroup = (id, group) => {
+  /**
+   * 写入指定的组合更改。省略组合时删除该 ID，若正在查看则回到默认衣柜。
+   * @param {string} id 组合 ID。
+   * @param {{id: string, name: string, wardrobeIds: string[]}} [group] 新建或更新后的组合。
+   * @param {HTMLDialogElement} [dialog] 接收保存错误的当前弹窗。
+   * @returns {boolean} 酒馆是否接受本次保存。
+   */
+  const saveWardrobeGroup = (id, group, dialog = wardrobeDialog) => {
     const next = new Map(WARDROBE_GROUPS);
     if (group) next.set(id, group);
     else next.delete(id);
-    if (!persistState(wardrobeDialog, { wardrobeGroups: [...next.values()] })) return false;
+    if (!persistState(dialog, { wardrobeGroups: [...next.values()] })) return false;
     const previous = WARDROBE_GROUPS.get(id);
     if (group) WARDROBE_GROUPS.set(id, group);
     else WARDROBE_GROUPS.delete(id);
@@ -10319,6 +10367,34 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     renderWardrobeOptions();
     if (scopeChanged) refreshWardrobeView(true);
     return true;
+  };
+
+  /**
+   * 记录用户选中的组合并说明删除影响，等待明确确认。
+   * @param {HTMLButtonElement} trigger 组合行上的删除按钮。
+   * @returns {void}
+   */
+  const openWardrobeGroupDelete = trigger => {
+    const { groupId } = trigger.closest('.wardrobe-row').dataset;
+    const group = WARDROBE_GROUPS.get(groupId);
+    if (!group) return;
+    wardrobeGroupDeleteDialog.dataset.groupId = groupId;
+    $('wardrobeGroupDeletePrompt').textContent = `确定删除组合衣柜『${group.name}』？组合内的衣柜和服饰会保留。`;
+    // 部分浏览器点击按钮时不聚焦，先明确取消后应回到的位置。
+    trigger.focus({ preventScroll: true });
+    openModal(wardrobeGroupDeleteDialog.id);
+  };
+
+  /** @returns {void} 确认后只删除待处理的组合，保存失败时留在确认框内供用户重试。 */
+  const confirmWardrobeGroupDelete = () => {
+    const { groupId } = wardrobeGroupDeleteDialog.dataset;
+    if (!wardrobeGroupDeleteDialog.open || !groupId) return;
+    if (!saveWardrobeGroup(groupId, undefined, wardrobeGroupDeleteDialog)) return;
+
+    closeModal(wardrobeGroupDeleteDialog);
+    if (wardrobeGroupForm.dataset.groupId === groupId) closeWardrobeGroupEditor();
+    else wardrobeNewGroupButton.focus();
+    showModalToast(wardrobeDialog, '组合已删除。', 'success');
   };
 
   /** 切换指定行的名称编辑状态，在打开和关闭时把焦点放回对应控件。 */
@@ -17589,15 +17665,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
         closeModal();
         wardrobeSelect.focus();
         break;
-      case 'wardrobe-group-delete': {
-        const { groupId } = el.closest('.wardrobe-row').dataset;
-        if (saveWardrobeGroup(groupId)) {
-          if (wardrobeGroupForm.dataset.groupId === groupId) closeWardrobeGroupEditor();
-          else wardrobeDialog.querySelector('[data-ui="wardrobe-group-new"]').focus();
-          showModalToast(wardrobeDialog, '组合已删除。', 'success');
-        }
+      case 'wardrobe-group-delete':
+        openWardrobeGroupDelete(el);
         break;
-      }
+      case 'confirm-wardrobe-group-delete':
+        confirmWardrobeGroupDelete();
+        break;
       case 'open-item-delete':
         if (curItem && !inspectorDraft?.isNew) leaveInspector(() => openDelete(new Set([curItem.id]), true));
         break;
@@ -17960,6 +18033,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       if (!jailbreakForm.hidden) showJailbreakList();
       closeModal(jailbreakDialog);
     }
+    if (wardrobeGroupDeleteDialog.open) closeModal(wardrobeGroupDeleteDialog);
     if (wardrobeDeleteDialog.open) closeModal(wardrobeDeleteDialog);
     if (themeDeleteDialog.open) closeModal(themeDeleteDialog);
     if (categoryDeleteDialog.open) closeModal(categoryDeleteDialog);
@@ -20104,13 +20178,15 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
 
   /**
    * 读取数据库 Plot 1.3.7 标准指令开头的玩家原文，避免将后面的召回与规划当作换装指令。
-   * @param {string} text 酒馆保存的玩家楼层文字。
+   * @param {string} text 酒馆保存的玩家楼层或待核对的请求文字。
+   * @param {boolean} [allowBareTag] 楼层已确认是 Plot 指令时，允许请求省略标题但保留完整标签。
    * @returns {string} 完整标签内的原文，无法识别时为空。
    */
-  function readMainChatPlotInput(text) {
+  function readMainChatPlotInput(text, allowBareTag = false) {
     const directive = text.trimStart();
-    if (!directive.startsWith(MAIN_CHAT_PLOT_INPUT_HEADING)) return '';
-    const wrapped = directive.slice(MAIN_CHAT_PLOT_INPUT_HEADING.length).trimStart();
+    const wrapped = directive.startsWith(MAIN_CHAT_PLOT_INPUT_HEADING)
+      ? directive.slice(MAIN_CHAT_PLOT_INPUT_HEADING.length).trimStart()
+      : allowBareTag ? directive : '';
     if (!wrapped.startsWith(MAIN_CHAT_PLOT_INPUT_OPEN)) return '';
     let depth = 0;
     // 原文可以包含同名标签，只有外层闭合才标志着数据库写回的原文结束。
@@ -20119,6 +20195,23 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       else if (--depth === 0) return wrapped.slice(MAIN_CHAT_PLOT_INPUT_OPEN.length, match.index).trim();
     }
     return '';
+  }
+
+  /**
+   * 核对已确认的 Plot 输入，允许酒馆加上楼层发言人名称，或删改标签之后的召回与规划。
+   * @param {string} text 请求中的用户消息文字。
+   * @param {string} expected 已确认楼层的规范化玩家原文。
+   * @param {string} speakerPrefix 酒馆可能添加的发言人前缀，未提供名称时为空。
+   * @returns {boolean} 可识别的玩家原文是否完全一致。
+   */
+  function matchesMainChatPlotPayloadText(text, expected, speakerPrefix) {
+    let directive = text.trimStart();
+    // 只去掉酒馆使用的本楼层发言人前缀，避免把任意预设文字当成本轮输入。
+    if (speakerPrefix && directive.startsWith(speakerPrefix)) {
+      directive = directive.slice(speakerPrefix.length);
+      if (normalizeMainChatInput(directive) === expected) return true;
+    }
+    return normalizeMainChatInput(readMainChatPlotInput(directive, true)) === expected;
   }
 
   /**
@@ -20193,13 +20286,17 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     const key = mainChatPayloadKey(payload);
     if (key === 'messages') {
       if (type !== turn.type && !sameSignal) return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
+      const speaker = input.plotNormalized && (input.row.name || turn.context.name1);
+      const speakerPrefix = speaker ? speaker + ': ' : '';
       let matches = 0;
       let lastMatches = false;
       for (const message of payload.messages) {
         if (message?.role !== 'user') continue;
-        const text = normalizeMainChatInput(mainChatContentText(message.content));
-        // 送出时的正则可能去掉 Plot 外壳，仍须与同一已定位楼层的可识别输入完全相同。
-        lastMatches = text === input.normalized || text === input.plotNormalized;
+        const content = mainChatContentText(message.content);
+        const text = normalizeMainChatInput(content);
+        // Plot 请求可能只保留原文或带有改写后的外壳，核对时只认已定位楼层的玩家原文。
+        lastMatches = text === input.normalized || text === input.plotNormalized
+          || Boolean(input.plotNormalized && matchesMainChatPlotPayloadText(content, input.plotNormalized, speakerPrefix));
         if (lastMatches) matches++;
       }
       // 预设可能在真实用户输入后放置新的 User 指令，只将请求内容用于核对已确认的玩家楼层。
