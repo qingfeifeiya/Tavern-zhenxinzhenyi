@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      2.4.0
+// @version      2.4.1
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -205,7 +205,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const ALL_WARDROBES_LABEL = '所有衣柜';
   const WARDROBE_GROUP_LABEL = '组合衣柜';
   // 构建时自动同步入口头部 @version；本地完整脚本读取本体头部的 @version，远程加载直接使用本体内置的构建版本号。
-  const WARDROBE_BUILD_VERSION = '2.4.0';
+  const WARDROBE_BUILD_VERSION = '2.4.1';
   /**
    * 解析当前运行脚本的版本号（不含前缀 V）。
    * 仅当脚本源码包含衣柜本体标记（本地完整安装）时读取顶部 `@version`；
@@ -3792,6 +3792,13 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   const GALLERY_SORT_KEYS = new Set(['default', 'imported', 'equipped', 'recent', 'title']);
   const SEARCH_WHITESPACE = /\s+/u;
   const TAG_COLLATOR = new Intl.Collator('zh-u-co-pinyin');
+  const SEARCH_LINE_BREAK = /\r\n?|\n/u;
+  const GALLERY_ADVANCED_SCOPES = [
+    ['title', '标题（部分一致）', '搜索标题'], ['exact-title', '标题（全部一致）', '输入完整标题'],
+    ['title-desc', '标题、服饰细节描述', '搜索标题或服饰细节描述'],
+    ['title-desc-tags', '标题、服饰细节描述、标签', '搜索标题、服饰细节描述或 #标签'],
+  ];
+  const DEFAULT_GALLERY_SEARCH_SCOPE = GALLERY_ADVANCED_SCOPES[0];
 
   /** @param {string} value 搜索词或字段。 @returns {string} 用于比较的文字。 */
   const normalizeSearchText = value => value.normalize('NFKC').toLowerCase();
@@ -3839,17 +3846,42 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   };
 
   /**
-   * 搜索结果按词取交集。每件候选的标题、描述、分类与标签最多规范化一次。
-   * @param {object} item 通过其他筛选的单品。
-   * @param {{text: string, tagOnly: boolean}[]} terms 已解析的词。
-   * @returns {boolean} 是否匹配所有搜索词。
+   * 准备高度检索中的任一词和排除词，保留原文供弹窗回显。
+   * @param {string} scope 表单所选的检索范围。
+   * @param {{any: string, exclude: string}} keywords 两个文本框中每行一个关键词的原文。
+   * @returns {object} 已应用的范围、原文与规范化后的任一词和排除词。
    */
-  const matchesSearch = (item, terms) => {
-    const tags = item.tags.map(normalizeSearchText);
-    const fields = terms.some(({ tagOnly }) => !tagOnly)
-      ? [item.title, item.desc, item.category].map(normalizeSearchText) : [];
-    return terms.every(({ text, tagOnly }) => tags.some(tag => tag.includes(text))
-      || (!tagOnly && fields.some(value => value.includes(text))));
+  const prepareAdvancedSearch = (scope, keywords) => {
+    /** @param {string} value 多行关键词。 @returns {string[]} 保留词内空格和逗号的匹配词。 */
+    const parseLines = value => normalizeSearchText(value).split(SEARCH_LINE_BREAK).map(line => line.trim()).filter(Boolean);
+    return { scope, keywords, any: parseLines(keywords.any), exclude: parseLines(keywords.exclude) };
+  };
+  // 搜索框、弹窗和筛选入口共用默认条件，避免第一次提交弹窗时改变范围。
+  const DEFAULT_GALLERY_SEARCH = prepareAdvancedSearch(DEFAULT_GALLERY_SEARCH_SCOPE[0], { any: '', exclude: '' });
+
+  /**
+   * 逐字段匹配图库搜索，三组共用所选范围，单个关键词不可跨字段拼接。
+   * @param {object} item 当前服饰。
+   * @param {object} search 已准备的范围、任一词和排除词。
+   * @param {{text: string, tagOnly: boolean}[]} terms 普通搜索框提供的必含词。
+   * @param {string} exactTitle 整标题模式下从普通搜索框读取的完整标题。
+   * @returns {boolean} 是否同时满足全部、任一和排除条件。
+   */
+  const matchesGallerySearch = (item, { scope, any, exclude }, terms, exactTitle) => {
+    const title = normalizeSearchText(item.title);
+    if (scope === 'exact-title') {
+      // 完整标题保留词内空格，三个文本框都按整条标题比较。
+      return (!exactTitle || title === exactTitle) && (!any.length || any.includes(title)) && !exclude.includes(title);
+    }
+    const fields = [title];
+    const tags = scope === 'title-desc-tags' ? item.tags.map(normalizeSearchText) : [];
+    // 同一件服饰的字段只规范化一次，全部、任一和排除三组复用结果。
+    if (scope === 'title-desc' || scope === 'title-desc-tags') fields.push(normalizeSearchText(item.desc));
+
+    /** @param {string} term 一枚已规范化的关键词。 @returns {boolean} 是否命中范围内的字段。 */
+    const matches = term => fields.some(field => field.includes(term)) || tags.some(tag => tag.includes(term));
+    return terms.every(({ text, tagOnly }) => tagOnly ? tags.some(tag => tag.includes(text)) : matches(text))
+      && (!any.length || any.some(matches)) && !exclude.some(matches);
   };
 
   /**
@@ -3859,7 +3891,10 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
    * @returns {object[]} 符合条件的单品。
    */
   const filterItems = (items, criteria) => {
-    const { wardrobeIds, owner, quick, category, wearSlot, partKey, rating, ratings = [], tags = [], terms = [] } = criteria;
+    const { wardrobeIds, owner, quick, category, wearSlot, partKey, rating, ratings = [], tags = [], query = '', terms = [],
+      advancedSearch = DEFAULT_GALLERY_SEARCH } = criteria;
+    const exactTitle = advancedSearch.scope === 'exact-title' ? normalizeSearchText(query).trim() : '';
+    const hasSearch = exactTitle || terms.length || advancedSearch.any.length || advancedSearch.exclude.length;
     const quickFilter = QUICK_FILTERS[quick];
     // 每次筛选只为选中的分级和标签建立一次索引，扫描每件服饰时命中一个即可。
     const selectedRatings = new Set(ratings);
@@ -3877,7 +3912,7 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
       }
       if (selectedRatings.size && !selectedRatings.has(item.rating)) continue;
       if (selectedTags.size && !item.tags.some(tag => selectedTags.has(tag))) continue;
-      if (terms.length && !matchesSearch(item, terms)) continue;
+      if (hasSearch && !matchesGallerySearch(item, advancedSearch, terms, exactTitle)) continue;
       results.push(item);
     }
     return results;
@@ -6714,9 +6749,10 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .mid{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--z925)}
 .toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--z950)}
 .search{order:1;margin-inline-end:auto;position:relative;flex:1;min-width:200px;max-width:320px}
-.search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--z500);pointer-events:none}
+.search > svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--z500);pointer-events:none}
 .search .inp{padding-left:32px;padding-right:42px}
-.search kbd{position:absolute;right:8px;top:50%;transform:translateY(-50%);padding:1px 5px;border-radius:4px;background:var(--z800);border:1px solid var(--z700);font:var(--wardrobe-size-10) var(--panel-mono);color:var(--z400)}
+.gallery-advanced-trigger{position:absolute;inset-inline-end:3px;top:50%;transform:translateY(-50%);width:34px;height:calc(100% - 4px);font-size:var(--wardrobe-size-16);font-weight:700;line-height:1;letter-spacing:1px}
+.gallery-advanced-trigger.on{background:var(--z800);border-color:var(--line);color:var(--z50)}
 .toolbar-rating-row{order:2;display:inline-flex;align-items:center;gap:6px}
 .toolbar-rating-row .seg{gap:2px}
 .mobile-search-toggle{display:none}
@@ -7059,6 +7095,9 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .modal{width:min(580px,100%);border-radius:var(--theme-modal-radius,12px);overflow:hidden;background:var(--z950);border:1px solid var(--z700);box-shadow:0 24px 64px rgb(0 0 0 / var(--theme-modal-shadow,78%));display:flex;flex-direction:column}
 .modal.sm{width:min(420px,100%);max-height:calc(100dvh - 32px)}
 .modal.lg{width:min(820px,96vw);max-height:88dvh}
+#modalGalleryAdvancedSearch:modal,.gallery-advanced-modal .modal-b{overscroll-behavior:contain}
+#modalGalleryAdvancedSearch::backdrop{overflow:hidden;overscroll-behavior:contain}
+#galleryAdvancedForm{display:grid;gap:12px}
 /* 导入导出弹窗的筛选列表可展开，网格宽度仍需受外层留白约束。 */
 #modalIO{grid-template-columns:minmax(0,1fr)}
 #modalIO .modal{max-width:100%}
@@ -7493,8 +7532,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   .toolbar-rating-row .seg button{justify-content:center;padding:6px 2px}
   #gallerySearchWrap{order:2;display:none;max-width:none;min-width:0;width:100%;margin-inline-end:0}
   #galleryToolbar.search-open #gallerySearchWrap{display:block}
-  .search kbd{display:none}
-  .search .inp{padding-right:12px}
   .toolbar-actions{order:3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;width:100%}
   .toolbar-actions>.btn{min-width:0;padding:6px 4px}
 
@@ -7681,7 +7718,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
               ${RATINGS.map(r => `<button data-ui="gallery-rating" data-value="${ratingOption(r.key)}" aria-pressed="false"><i style="background:${r.dot}"></i>${r.label}</button>`).join('')}
             </div>
           </div>
-          <div class="search" id="gallerySearchWrap">${icon('search', 14)}<input id="gallerySearch" class="inp" placeholder="搜索标题、描述、分类或 #标签" aria-label="搜索服饰" aria-keyshortcuts="Control+K Meta+K"><kbd>⌘K</kbd></div>
+          <div class="search" id="gallerySearchWrap">
+            ${icon('search', 14)}<input id="gallerySearch" class="inp" placeholder="${DEFAULT_GALLERY_SEARCH_SCOPE[2]}" aria-label="搜索服饰" aria-keyshortcuts="Control+K Meta+K">
+            <button type="button" class="icon-btn gallery-advanced-trigger" id="galleryAdvancedTrigger" aria-label="高度检索" title="高度检索" aria-haspopup="dialog" aria-controls="modalGalleryAdvancedSearch">···</button>
+          </div>
           <div class="toolbar-actions">
             <button class="btn" type="button" data-ui="open-outfit-split" aria-haspopup="dialog">整套拆分</button>
             <button class="btn" id="batchVisionStart" type="button" data-ui="open-batch-vision" aria-haspopup="dialog">${icon('zap', 14)}一键识图</button>
@@ -7896,6 +7936,22 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     <p class="panel-notice" id="panelOpenNotice" role="status"></p>
 
     <!-- 弹窗 -->
+    ${modalTpl(
+      'modalGalleryAdvancedSearch',
+      '高度检索',
+      `<form id="galleryAdvancedForm">
+        ${fieldTpl('含有全部关键词', '<input type="text" class="inp" id="galleryAdvanced-all">', '', 'galleryAdvanced-all')}
+        ${fieldTpl('含有某个关键词', '<textarea class="inp" id="galleryAdvanced-any" rows="2" placeholder="每行一个关键词"></textarea>', '', 'galleryAdvanced-any')}
+        ${fieldTpl('不含有关键词', '<textarea class="inp" id="galleryAdvanced-exclude" rows="2" placeholder="每行一个关键词"></textarea>', '', 'galleryAdvanced-exclude')}
+        ${fieldTpl('检索范围', `<select class="inp" id="galleryAdvancedScope">
+          ${GALLERY_ADVANCED_SCOPES.map(([value, label]) => `<option value="${value}">${label}</option>`).join('')}
+        </select>`, '', 'galleryAdvancedScope')}
+      </form>`,
+      `<button type="reset" class="btn" id="galleryAdvancedClear" form="galleryAdvancedForm">清空检索条件</button>
+       <div class="action-row">${dismissBtn('取消')}<button type="submit" class="btn solid" form="galleryAdvancedForm">搜索</button></div>`,
+      'sm gallery-advanced-modal'
+    )}
+
     ${modalTpl(
       'modalMatrixNewDraft',
       '新建槽位',
@@ -14506,6 +14562,13 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const galleryToolbar = $('galleryToolbar');
   const mobileSearchToggle = $('mobileSearchToggle');
   const gallerySearch = $('gallerySearch');
+  const galleryAdvancedTrigger = $('galleryAdvancedTrigger');
+  const galleryAdvancedDialog = $('modalGalleryAdvancedSearch');
+  const galleryAdvancedForm = $('galleryAdvancedForm');
+  const galleryAdvancedAll = $('galleryAdvanced-all');
+  const galleryAdvancedAny = $('galleryAdvanced-any');
+  const galleryAdvancedExclude = $('galleryAdvanced-exclude');
+  const galleryAdvancedScope = $('galleryAdvancedScope');
   const gallerySort = $('gallerySort');
   const galleryDensity = $('galleryDensity');
   const galleryTags = $('galleryTags');
@@ -14528,7 +14591,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const criteria = {
     owner: galleryPreferences.owner === 'User' ? 'User' : 'Char',
     sortKey: GALLERY_SORT_KEYS.has(galleryPreferences.sortKey) ? galleryPreferences.sortKey : 'default',
-    quick: 'all', category: '', wearSlot: '', ratings: [], tags: [], query: '', terms: [],
+    quick: 'all', category: '', wearSlot: '', ratings: [], tags: [], query: '', terms: [], advancedSearch: DEFAULT_GALLERY_SEARCH,
   };
   let galleryViewMode = galleryPreferences.view === 'list' ? 'list' : 'grid';
 
@@ -14568,12 +14631,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     saveGalleryPreferences();
   };
 
-  /** @returns {boolean} 当前搜索词是否参与画廊筛选（手机端折叠搜索框时暂停搜索）。 */
-  const isGallerySearchActive = () => !mobileLayout.matches || mobileSearchExpanded;
-
   /** @returns {boolean} 是否启用了可由「清除筛选」复位的条件。 */
   const hasGalleryFilters = () => criteria.quick !== 'all' || criteria.category !== '' || criteria.wearSlot !== ''
-    || Boolean(criteria.ratings.length || criteria.tags.length || (isGallerySearchActive() && criteria.terms.length));
+    || Boolean(criteria.ratings.length || criteria.tags.length || criteria.advancedSearch.any.length || criteria.advancedSearch.exclude.length
+      || (criteria.advancedSearch.scope === 'exact-title' ? criteria.query.trim() : criteria.terms.length));
 
   /** @returns {void} 取消尚未应用的搜索，防止复位或离开面板后重新应用旧词。 */
   const cancelGallerySearch = () => {
@@ -14585,11 +14646,11 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const clearGalleryFilters = () => {
     cancelGallerySearch();
     gallerySearch.value = '';
-    Object.assign(criteria, { quick: 'all', category: '', wearSlot: '', ratings: [], tags: [], query: '', terms: [] });
+    Object.assign(criteria, { quick: 'all', category: '', wearSlot: '', ratings: [], tags: [], query: '', terms: [], advancedSearch: DEFAULT_GALLERY_SEARCH });
   };
 
   /**
-   * 手机端展开或折叠搜索框：折叠时保留原输入内容但暂停搜索，再次展开时自动恢复筛选。
+   * 手机端只切换搜索框的显示，保留已应用的筛选和等待刷新的输入。
    * @param {boolean} expanded 是否展开搜索框。
    * @returns {void}
    */
@@ -14599,16 +14660,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     galleryToolbar.classList.toggle('search-open', expanded);
     mobileSearchToggle.classList.toggle('on', expanded);
     mobileSearchToggle.setAttribute('aria-expanded', String(expanded));
-    cancelGallerySearch();
-    if (expanded) readGallerySearch();
-    if (galleryCounts) renderGalleryResults();
   };
-
-  /** 视口跨过手机断点时同步搜索生效状态。 */
-  mobileLayout.addEventListener('change', () => {
-    if (!mobileLayout.matches) readGallerySearch();
-    if (galleryCounts) renderGalleryResults();
-  }, listenerOptions);
 
   /** @returns {void} 反映选中项，保持按钮节点和标签行的横向滚动位置。 */
   const syncGalleryFilterControls = () => {
@@ -14628,6 +14680,14 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     $('categoryTab-parts').classList.toggle('has-filter', criteria.wearSlot !== '');
     setGalleryPressed($('mobileCandidateToggle'), criteria.quick === 'candidate');
     setGalleryPressed($('mobileFavToggle'), criteria.quick === 'favorite');
+    const search = criteria.advancedSearch;
+    const appliedScope = GALLERY_ADVANCED_SCOPES.find(([scope]) => scope === search.scope);
+    const customizedSearch = search.scope !== DEFAULT_GALLERY_SEARCH.scope || search.any.length > 0 || search.exclude.length > 0;
+    const advancedLabel = customizedSearch ? `高度检索（${appliedScope[1]}）` : '高度检索';
+    gallerySearch.placeholder = appliedScope[2];
+    galleryAdvancedTrigger.classList.toggle('on', customizedSearch);
+    galleryAdvancedTrigger.setAttribute('aria-label', advancedLabel);
+    galleryAdvancedTrigger.title = advancedLabel;
     const selectedTags = new Set(criteria.tags);
     for (const button of galleryTags.children) {
       const { value } = button.dataset;
@@ -14731,8 +14791,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   const renderGalleryResults = () => {
     const { quick, sortKey } = criteria;
-    const activeCriteria = isGallerySearchActive() ? criteria : { ...criteria, terms: [] };
-    const sorted = sortItems(filterItems(galleryCounts.ownerItems, activeCriteria), sortKey === 'default' && quick === 'recent' ? 'recent' : sortKey);
+    const sorted = sortItems(filterItems(galleryCounts.ownerItems, criteria), sortKey === 'default' && quick === 'recent' ? 'recent' : sortKey);
     const next = new Map(sorted.map(item => [item.id, item]));
     const focus = sh.activeElement;
     const focusedId = focus?.closest('.card')?.dataset.id;
@@ -14878,6 +14937,34 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   gallerySearch.addEventListener('input', onGallerySearchInput, listenerOptions);
   gallerySearch.addEventListener('compositionstart', cancelGallerySearch, listenerOptions);
   gallerySearch.addEventListener('compositionend', scheduleGallerySearch, listenerOptions);
+
+  /** @param {MouseEvent} event 三点按钮的点击。 @returns {void} 打开弹窗并回显已应用条件。 */
+  const openGalleryAdvancedSearch = event => {
+    event.stopPropagation();
+    const saved = criteria.advancedSearch;
+    // 直接读取外部输入框，防抖尚未生效的文字也能带进来编辑。
+    galleryAdvancedAll.value = gallerySearch.value;
+    galleryAdvancedScope.value = saved.scope;
+    galleryAdvancedAny.value = saved.keywords.any;
+    galleryAdvancedExclude.value = saved.keywords.exclude;
+    openModal(galleryAdvancedDialog.id);
+    focusTextField(galleryAdvancedAll);
+  };
+  galleryAdvancedTrigger.addEventListener('click', openGalleryAdvancedSearch, listenerOptions);
+
+  /** @param {SubmitEvent} event 高度检索表单提交。 @returns {void} 同步普通搜索并刷新图库。 */
+  const submitGalleryAdvancedSearch = event => {
+    event.preventDefault();
+    criteria.advancedSearch = prepareAdvancedSearch(galleryAdvancedScope.value, {
+      any: galleryAdvancedAny.value, exclude: galleryAdvancedExclude.value,
+    });
+    gallerySearch.value = galleryAdvancedAll.value;
+    cancelGallerySearch();
+    readGallerySearch();
+    closeModal(galleryAdvancedDialog);
+    renderGalleryResults();
+  };
+  galleryAdvancedForm.addEventListener('submit', submitGalleryAdvancedSearch, listenerOptions);
 
   /** @returns {void} 选中新的排序后保留偏好，并只重排画廊结果。 */
   const changeGallerySort = () => {
@@ -19399,6 +19486,8 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     return { groups, references, outcome };
   }
   const MAIN_CHAT_BAIBAOKU_PATH = '/api/plugins/baibaoku/v1/chats/save-generate';
+  // 剧情导演和数据库用这个 Fetch 选项标记独立规划请求，须在读取请求前放行。
+  const MAIN_CHAT_EXTERNAL_INTERNAL_FETCH = Symbol.for('acu.internal-generation-fetch');
   const MAIN_CHAT_GENERATION_PATHS = new Set([
     '/api/backends/chat-completions/generate', '/api/backends/text-completions/generate',
     '/api/backends/kobold/generate', '/api/backends/koboldhorde/generate', '/api/novelai/generate',
@@ -19453,7 +19542,9 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         }
       }
       const turn = currentTurn();
-      if (disposed || !turn || !mainChatSendingEnabled()) return originalFetch.apply(this, arguments);
+      if (disposed || !turn || !mainChatSendingEnabled() || init?.[MAIN_CHAT_EXTERNAL_INTERNAL_FETCH] === true) {
+        return originalFetch.apply(this, arguments);
+      }
       let patch;
       let signal;
       try {
@@ -19927,7 +20018,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   /**
    * 将文字插入位置对应的消息，原始消息对象和附件数组仍由酒馆持有。
    * @param {object[]} messages 已浅拷贝的消息数组。
-   * @param {number} userIndex 最后一条用户消息的位置。
+   * @param {number} userIndex 用户文字的目标位置，或上下文插入点，无目标时为 -1。
    * @param {string} position 设置中的文字注入位置。
    * @param {string} text 非空服饰文字。
    * @returns {string} 实际插入位置的名称，未插入时为空。
@@ -19955,6 +20046,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * @param {object} payload 宿主当前构建的生成载荷。
    * @param {string} key 当前载荷的消息或文本字段。
    * @param {string} position 已保存的文字位置。
+   * @param {number} userIndex 有本轮输入证据的用户消息下标。
    * @param {object} content 本轮准备发送的图文资料与自选提示词。
    * @param {string} content.text 本轮服饰文字。
    * @param {object[]} content.images 本次组装的多模态图片块，写入时插入候选说明。
@@ -19963,7 +20055,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * @param {string} content.choicePrompt 本轮自选提示词，有候选时才提供。
    * @returns {object|undefined} 可以提交的载荷改动，含日志使用的文字位置。
    */
-  function formatMainChatPatch(payload, key, position, { text, images, hasTextChoices, choiceImageHeading, choicePrompt }) {
+  function formatMainChatPatch(payload, key, position, userIndex, { text, images, hasTextChoices, choiceImageHeading, choicePrompt }) {
     if (hasTextChoices && choicePrompt) text += '\n\n' + choicePrompt;
     if (key !== 'messages') {
       const original = payload[key];
@@ -19974,11 +20066,15 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     }
     const original = payload.messages;
     if ((!text && !images.length) || !Array.isArray(original)) return;
-    const userIndex = original.findLastIndex(message => message?.role === 'user');
     const messages = original.slice();
-    const textPosition = text && insertMainChatText(messages, userIndex, position, text);
+    const positionFallback = Boolean(text && position === 'user_end' && userIndex < 0);
+    // 配置的上下文位置仍在最后一条用户消息前。定位失败时在末尾独立插入，避免改写任何用户指令。
+    const textIndex = position === 'context_end' ? original.findLastIndex(message => message?.role === 'user') : userIndex;
+    const textPosition = text && insertMainChatText(messages, textIndex, positionFallback ? 'context_end' : position, text);
     if (images.length) {
-      const index = messages.findLastIndex(message => message?.role === 'user');
+      const target = userIndex >= 0 ? userIndex : original.findLastIndex(canAttachMainChatImage);
+      // 新增系统消息只移动原消息的位置，图仍挂到本轮选中的同一条用户消息。
+      const index = target >= 0 && messages.length !== original.length ? messages.lastIndexOf(original[target]) : target;
       const message = messages[index];
       const content = typeof message?.content === 'string' ? [{ type: 'text', text: message.content }] : message?.content;
       if (Array.isArray(content)) {
@@ -19988,10 +20084,10 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           images.splice(1, 0, { type: 'text', text: '\n' + heading });
         }
         messages[index] = { ...message, content: [...content, ...images] };
-        return { key, value: messages, text: textPosition ? text : '', textPosition, images };
+        return { key, value: messages, text: textPosition ? text : '', textPosition, positionFallback, images };
       }
     }
-    if (textPosition) return { key, value: messages, text, textPosition, images: [] };
+    if (textPosition) return { key, value: messages, text, textPosition, positionFallback, images: [] };
   }
 
   /**
@@ -20049,13 +20145,12 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * 标记本轮已有可验证的请求，再读取衣柜并准备图文。两条发送路径共用同一个额外选装任务。
    * @param {object} payload 酒馆准备提交的生成参数。
    * @param {object} turn 该请求所属轮次。
+   * @param {string} key 首次核对确认过的消息或文本字段。
    * @param {boolean} synchronous 同步 XHR 不能等待模型或本地图。
-   * @returns {object|undefined|Promise<object|undefined>} 供发送及后续确认的服饰数据。
+   * @returns {Function|undefined|Promise<Function|undefined>} 根据最后一次核对组装补丁的函数。
    */
-  function prepareMainChatPatch(payload, turn, synchronous = false) {
-    const key = mainChatPayloadKey(payload);
+  function prepareMainChatPatch(payload, turn, key, synchronous = false) {
     const { position, contentType, extraApiMode, selectionPrompts, activeSelectionPromptId } = settings.send;
-    if (!key) return;
     turn.payloadVerified = true;
     const extra = extraApiMode === 'extra_api';
     if (extra && synchronous) return;
@@ -20068,7 +20163,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       wardrobe: { text: activePromptText(imageWardrobe), numbered: imageWardrobe.activeId === ROLE_TEMPLATE_PROMPT_2_ID },
     };
 
-    /** @param {{groups: object[], references?: object[], wearRecord?: object}} selection 选装结果。 @returns {object|undefined|Promise<object|undefined>} 图文注入及待确认穿戴。 */
+    /** @param {{groups: object[], references?: object[], wearRecord?: object}} selection 选装结果。 @returns {Function|undefined|Promise<Function>} 准备好的补丁组装函数。 */
     function format({ groups, references, wearRecord }) {
       if (turn.controller.signal.aborted) return;
       const textTargets = new Set();
@@ -20077,12 +20172,17 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const text = contentType === 'image' ? '' : buildMainChatText(groups, templates, textTargets, references);
       const hasTextChoices = !extra && textTargets.size > 0
         && groups.some(({ targets }) => targets.some(target => target.choice && textTargets.has(target)));
-      const canAttach = key === 'messages' && payload.messages.some(message => message?.role === 'user');
+      const canAttach = key === 'messages' && Array.isArray(payload.messages) && payload.messages.some(canAttachMainChatImage);
       const images = canAttach && contentType !== 'text'
         ? buildMainChatImages(turn, groups, imageTemplates, synchronous, imageTargets, picturedItems, references) : [];
 
-      /** 只用实际放进请求的单件卡片准备穿戴记录。 @param {object[]} blocks 已准备好的图片块。 @returns {object|undefined} 实际插入的载荷和本轮穿戴变更。 */
-      const finish = blocks => {
+      /**
+       * 在请求完成二次核对后才读取目标消息并组装补丁，保留异步期间宿主对载荷的修改。
+       * @param {object[]} blocks 已准备好的图片块。
+       * @param {MainChatPayloadMatch} match 提交时确认的请求字段和目标消息。
+       * @returns {object|undefined} 实际插入的载荷和本轮穿戴变更。
+       */
+      const finish = (blocks, match) => {
         if (turn.controller.signal.aborted) return;
         const { choice: choiceImageHeading, trial: trialImageHeading } = buildMainChatCandidateImageHeadings(picturedItems, groups, imageTemplates.wardrobe);
         if (trialImageHeading) blocks.splice(1, 0, { type: 'text', text: '\n' + trialImageHeading });
@@ -20091,7 +20191,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           ? '=== 衣柜自选参考 ===\n以下规则仅用于本轮标记为「自选候选」的人物和服饰。结合本轮要求从候选中挑选，并继续正常回复剧情。\n'
             + activePromptText({ prompts: selectionPrompts, activeId: activeSelectionPromptId }) + '\n=== 自选参考结束 ==='
           : '';
-        const patch = formatMainChatPatch(payload, key, position,
+        const patch = formatMainChatPatch(payload, match.key, position, match.userIndex,
           { text, images: blocks, hasTextChoices, choiceImageHeading, choicePrompt });
         // 额外选装可明确清空，或在仅发图时选中无图卡。只要主回复完成，就能确认这类变化。
         if (extra) return wearRecord ? { ...patch, wearRecord } : patch;
@@ -20143,7 +20243,10 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         if (updates.size) patch.wearRecord = { updates: [...updates.values()] };
         return patch;
       };
-      return Array.isArray(images) ? finish(images) : images.then(finish);
+      return Array.isArray(images) ? finish.bind(null, images) : images.then(
+        /** @param {object[]} blocks 已读出的图片块。 @returns {Function} 等待提交核对的组装函数。 */
+        blocks => finish.bind(null, blocks),
+      );
     }
     if (extra) return (turn.extraSelection ??= selectExtraMainChatOutfits(turn)).then(format);
     const selection = turn.pinnedSelection ??= selectMainChatOutfits(turn.input.text, P.SillyTavern.getContext());
@@ -20167,6 +20270,24 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     if (typeof content === 'string') return content;
     return Array.isArray(content) ? content.filter(block => block?.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('\n') : '';
+  }
+
+  /** @param {object} message 已组装的消息。 @returns {boolean} 用户消息能否追加图片块。 */
+  function canAttachMainChatImage(message) {
+    return message?.role === 'user' && (typeof message.content === 'string' || Array.isArray(message.content));
+  }
+
+  /** @param {unknown} message 待核对的消息。 @returns {boolean} 是否有角色及可发送的非空文字或媒体。 */
+  function hasMainChatMessageContent(message) {
+    if (typeof message?.role !== 'string' || !message.role.trim()) return false;
+    const { content } = message;
+    return Boolean(mainChatContentText(content).trim()) || Array.isArray(content) && content.some(block => {
+      const media = block?.type;
+      // 图像和音视频也可以是宿主提供的有效消息内容，但它们不参与正文比对。
+      const url = media === 'image_url' || media === 'video_url' || media === 'audio_url' ? block[media]?.url
+        : media === 'input_audio' ? block.input_audio?.data : undefined;
+      return typeof url === 'string' && Boolean(url.trim());
+    });
   }
 
   /** @param {object} row 酒馆聊天楼层。 @returns {boolean} 是否是真实且非空的玩家楼层。 */
@@ -20228,6 +20349,157 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   }
 
   /**
+   * 本轮输入的两种已确认正文共用核对规则。只从足够长的正文截取两个不重叠的锚点。
+   * @param {object} input 玩家楼层快照。
+   * @returns {{text: string, head: string, tail: string}[]} 规范化正文及可用锚点。
+   */
+  function mainChatTextCandidates(input) {
+    return [...new Set([input.normalized, input.plotNormalized].filter(Boolean))].map(text => {
+      const characters = Array.from(text);
+      const size = characters.length < 16 ? 0 : Math.min(Math.floor(characters.length / 2), 40);
+      return { text, head: size ? characters.slice(0, size).join('') : '',
+        tail: size ? characters.slice(-size).join('') : '' };
+    });
+  }
+
+  /**
+   * 比对规范化文字，优先整句一致，再允许包裹和中段改写。
+   * @param {string} text 规范化的请求文字。
+   * @param {{text: string, head: string, tail: string}[]} candidates 可比对的玩家正文。
+   * @param {boolean} [exact] 是否已通过已有的 Plot 精确核对。
+   * @returns {string} 核对方式，未命中时为空。
+   */
+  function mainChatTextMatch(text, candidates, exact = false) {
+    if (exact || candidates.some(candidate => text === candidate.text)) return '正文一致';
+    if (candidates.some(candidate => text.includes(candidate.text))) return '正文包含';
+    for (const { head, tail } of candidates) {
+      if (!head) continue;
+      const first = text.indexOf(head);
+      if (first >= 0 && text.indexOf(tail, first + head.length) >= 0) return '双锚点';
+    }
+    return '';
+  }
+
+  /**
+   * 统计本轮以前可解释同文命中的玩家楼层，只用来排除无法辨别的历史命中。
+   * @param {object} input 已确认的玩家楼层快照。
+   * @param {{text: string}[]} candidates 本轮原文和 Plot 原文。
+   * @returns {number} 楼层原文或干净正文重复的次数。
+   */
+  function countMainChatHistoryMatches(input, candidates) {
+    const { chat } = P.SillyTavern.getContext();
+    const expected = new Set(candidates.map(({ text }) => text));
+    let count = 0;
+    for (let index = 0; index < input.index; index++) {
+      const row = chat[index];
+      if (!isMainChatUserRow(row)) continue;
+      const plotText = readMainChatPlotInput(row.mes);
+      if (expected.has(normalizeMainChatInput(row.mes)) || plotText && expected.has(normalizeMainChatInput(plotText))) count++;
+    }
+    return count;
+  }
+
+  /**
+   * 检查单条和顺序合并的消息，同时定位可信的用户消息供图文写入。
+   * @param {object[]} messages 已核对格式的消息列表。
+   * @param {object} turn 候选请求所属轮次。
+   * @param {object} input 已确认的玩家楼层快照。
+   * @param {{text: string, head: string, tail: string}[]} candidates 本轮正文和锚点。
+   * @param {boolean} allowOtherRoles 入口是否允许核对其它角色和合并消息。
+   * @param {boolean} trusted 归属是否已有信号或明确的宿主事件确认。
+   * @returns {{mode: string, userIndex: number}} 归属证据和可写入的用户消息下标。
+   */
+  function matchMainChatMessages(messages, turn, input, candidates, allowOtherRoles, trusted) {
+    const speaker = input.row.name || turn.context.name1;
+    const speakerPrefix = speaker ? speaker + ': ' : '';
+    const director = readMainChatDirectorDirective(input);
+    const directorPrefix = director && speaker ? normalizeMainChatInput(speaker + ':') + ' ' : '';
+    const appendedDirector = director ? input.normalized + ' ' + director : '';
+    let userIndex = -1;
+    let directorIndex = -1;
+    let userMatches = 0;
+    let users = 0;
+    let otherMatches = 0;
+    let userMode = '';
+    let otherMode = '';
+    const textByMessage = [];
+    for (let index = 0; index < messages.length; index++) {
+      const message = messages[index];
+      if (typeof message?.role !== 'string' || !message.role.trim() || message.role !== 'user' && !allowOtherRoles) continue;
+      const user = message.role === 'user';
+      if (user) users++;
+      const content = mainChatContentText(message.content);
+      const text = normalizeMainChatInput(content);
+      if (!text) continue;
+      // 导演指令已经核对楼层和原文哈希。继续要求完整命中，避免把引用规划的预设当作正文。
+      if (user && director) {
+        const unprefixed = directorPrefix && text.startsWith(directorPrefix) ? text.slice(directorPrefix.length) : text;
+        if (text === director || text === appendedDirector || unprefixed === director || unprefixed === appendedDirector) {
+          directorIndex = index;
+        }
+      }
+      const exactPlot = user && Boolean(input.plotNormalized
+        && matchesMainChatPlotPayloadText(content, input.plotNormalized, speakerPrefix));
+      const mode = mainChatTextMatch(text, candidates, exactPlot);
+      if (mode && user) {
+        userIndex = index;
+        userMode = mode;
+        userMatches++;
+      } else if (mode) {
+        otherMode = mode;
+        otherMatches++;
+      }
+      // 单条命中的消息标记为分界，合并时不用同一份历史命中重复佐证。
+      textByMessage.push(mode ? '' : text);
+    }
+    // 宿主已确认归属且只有一条用户消息时，整句命中能定位被截去历史的有效载荷。
+    if (trusted && users === 1 && !otherMatches && userMode === '正文一致') return { mode: userMode, userIndex };
+    const historyMatches = input.historyMatches ??= countMainChatHistoryMatches(input, candidates);
+    if (userMatches > historyMatches && userIndex >= directorIndex) return { mode: userMode, userIndex };
+    if (directorIndex >= 0) return { mode: '正文一致', userIndex: directorIndex };
+    // 不把其它角色对同一句历史的引用累加成独立的用户命中。
+    if (otherMatches > historyMatches) return { mode: otherMode, userIndex: -1 };
+    if (allowOtherRoles && Math.max(userMatches, otherMatches) === historyMatches) {
+      let fragments = [];
+      // 保留原消息顺序，两种拼接分别处理整词分隔和词内拆分的宿主输出。
+      textByMessage.push('');
+      for (const text of textByMessage) {
+        if (text) {
+          fragments.push(text);
+          continue;
+        }
+        if (fragments.length > 1
+          && (mainChatTextMatch(fragments.join(' '), candidates) || mainChatTextMatch(fragments.join(''), candidates))) {
+          return { mode: '顺序合并正文', userIndex: -1 };
+        }
+        fragments = [];
+      }
+    }
+    return { mode: '', userIndex: -1 };
+  }
+
+  /**
+   * 从剧情导演 1.5.0 的当前楼层记录核对临时改写。选衣仍以酒馆保存的玩家原文为准。
+   * @param {object} input 已确认的玩家楼层及原文快照。
+   * @returns {string} 通过原文哈希校验的规范化导演指令，无法核对时为空。
+   */
+  function readMainChatDirectorDirective(input) {
+    const { extensionSettings, chatMetadata } = P.SillyTavern.getContext();
+    const director = extensionSettings?.st_director_planner;
+    if (!director?.enabled || (director.injectMode || 'merge_user') !== 'merge_user') return '';
+    // 剧情导演以紧随玩家楼层的回复楼层作为记录键，$8 使用去除首尾空白的原文。
+    const record = chatMetadata?.st_director_planner_state?.records?.[input.index + 1];
+    if (typeof record?.finalDirective !== 'string') return '';
+    const original = input.rowText.trim();
+    // 与上游的 hashInputText 一致，按 UTF-16 码元计算无符号 FNV-1a，防止误用编辑前的规划。
+    let hash = 2166136261;
+    for (let index = 0; index < original.length; index++) {
+      hash = Math.imul(hash ^ original.charCodeAt(index), 16777619);
+    }
+    return record.userInputHash === (hash >>> 0).toString(16) ? normalizeMainChatInput(record.finalDirective) : '';
+  }
+
+  /**
    * 为当前轮次保存入口可观察到的最远核对进度。宿主的两种生成事件共用一个名额。
    * @param {object} turn 候选请求所属的轮次。
    * @param {keyof typeof MAIN_CHAT_LOG_SOURCES} source 观察到请求的入口。
@@ -20267,48 +20539,66 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     });
   }
 
+  /** @typedef {{key: string, mode: string, userIndex: number}} MainChatPayloadMatch 核对通过的字段、方式和用户目标。 */
+
   /**
-   * 将请求文字与已确认的楼层交叉核对。原生文本补全缺少角色数组，只在事件来源明确时采用正文证据。
+   * 先验证入口和载荷，再按宿主信号、正文、明确的宿主事件确认请求归属。
    * @param {object} payload 当前待发送的参数。
    * @param {object} turn 候选请求所属的主聊天轮次。
    * @param {object} input 确认过身份、待核对请求正文的玩家楼层。
    * @param {keyof typeof MAIN_CHAT_LOG_SOURCES} source 对应宿主事件或网络入口。
    * @param {boolean} sameSignal 网络请求是否使用该轮已知的宿主信号。
-   * @param {string|undefined} type 嵌套请求可以用外层生成类型佐证。
-   * @returns {boolean} 是否可以使用本轮点名。
+   * @param {unknown} type 入口提供的生成类型，嵌套请求可以用外层类型佐证。
+   * @returns {MainChatPayloadMatch|false} 可处理的请求及写入目标，未通过时为 false。
    */
   function matchesMainChatPayload(payload, turn, input, source, sameSignal = false, type = payload?.type) {
-    if (payload?.dryRun === true) return false;
+    if (payload?.dryRun === true || payload?.quiet_prompt || payload?.automatic_trigger) return false;
     if (type !== undefined && type !== turn.type) return rememberMainChatRequestFailure(turn, source, 'REQUEST_TYPE_MISMATCH');
     if (turn.ambiguousType && !sameSignal || source === 'chatEvent' && type !== turn.type) {
       return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
     }
     const key = mainChatPayloadKey(payload);
-    if (key === 'messages') {
-      if (type !== turn.type && !sameSignal) return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
-      const speaker = input.plotNormalized && (input.row.name || turn.context.name1);
-      const speakerPrefix = speaker ? speaker + ': ' : '';
-      let matches = 0;
-      let lastMatches = false;
-      for (const message of payload.messages) {
-        if (message?.role !== 'user') continue;
-        const content = mainChatContentText(message.content);
-        const text = normalizeMainChatInput(content);
-        // Plot 请求可能只保留原文或带有改写后的外壳，核对时只认已定位楼层的玩家原文。
-        lastMatches = text === input.normalized || text === input.plotNormalized
-          || Boolean(input.plotNormalized && matchesMainChatPlotPayloadText(content, input.plotNormalized, speakerPrefix));
-        if (lastMatches) matches++;
-      }
-      // 预设可能在真实用户输入后放置新的 User 指令，只将请求内容用于核对已确认的玩家楼层。
-      return lastMatches || matches === 1 || rememberMainChatRequestFailure(turn, source, 'REQUEST_INPUT_MISMATCH');
+    const hostEvent = source === 'chatEvent' || source === 'textEvent';
+    const explicitType = type === turn.type && !turn.ambiguousType;
+    const confirmedEvent = hostEvent && explicitType;
+    const text = key && key !== 'messages' ? normalizeMainChatInput(payload[key]) : '';
+    if (key === 'messages' ? !payload.messages.find(hasMainChatMessageContent) : !text) {
+      return rememberMainChatRequestFailure(turn, source, 'REQUEST_FORMAT_UNSUPPORTED');
     }
-    if (!key) return rememberMainChatRequestFailure(turn, source, 'REQUEST_FORMAT_UNSUPPORTED');
-    if (!sameSignal && (source === 'fetch' || source === 'xhr' || type === undefined && turn.mixed)) {
+    const uncorrelated = key === 'messages' ? type !== turn.type : !hostEvent || type === undefined && turn.mixed;
+    if (!sameSignal && uncorrelated) {
       return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
     }
-    const text = normalizeMainChatInput(payload[key]);
-    return text.includes(input.normalized) || Boolean(input.plotNormalized && text.includes(input.plotNormalized))
-      || rememberMainChatRequestFailure(turn, source, 'REQUEST_INPUT_MISMATCH');
+    const candidates = mainChatTextCandidates(input);
+    if (key === 'messages') {
+      // 即使信号已经确认归属，仍用正文定位图文目标。缺少目标只会改变写入位置。
+      const { mode, userIndex } = matchMainChatMessages(payload.messages, turn, input, candidates,
+        hostEvent || explicitType || sameSignal, sameSignal || confirmedEvent);
+      if (sameSignal || mode || confirmedEvent) return { key, mode: sameSignal ? '同轮信号' : mode || '宿主事件', userIndex };
+    } else {
+      if (sameSignal) return { key, mode: '同轮信号', userIndex: -1 };
+      const director = readMainChatDirectorDirective(input);
+      const mode = mainChatTextMatch(text, candidates) || (director && text.includes(director) ? '正文包含' : '');
+      if (mode || confirmedEvent) return { key, mode: mode || '宿主事件', userIndex: -1 };
+    }
+    return rememberMainChatRequestFailure(turn, source, 'REQUEST_INPUT_MISMATCH');
+  }
+
+  /**
+   * 记录成功核对与实际降级方式。同一轮的同一入口只输出一次固定标签。
+   * @param {object} turn 当前有效轮次。
+   * @param {keyof typeof MAIN_CHAT_LOG_SOURCES} source 当前入口。
+   * @param {MainChatPayloadMatch} match 请求核对结果。
+   * @param {object} [patch] 写入的补丁，可能携带文字降级标记。
+   * @returns {void}
+   */
+  function debugMainChatMatch(turn, source, match, patch) {
+    if (match.mode === '正文一致' && !patch?.positionFallback) return;
+    const reported = turn.debuggedSources ??= new Set();
+    if (reported.has(source)) return;
+    reported.add(source);
+    console.debug('[衣柜主聊天]', MAIN_CHAT_LOG_SOURCES[source], match.mode,
+      patch?.positionFallback ? '用户消息末尾降级至上下文末尾' : '');
   }
 
   /**
@@ -20355,11 +20645,11 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const retainsContribution = key === contribution.key && (key === 'messages'
         ? payload.messages.some(message => {
           const content = mainChatContentText(message?.content);
-          return (text && (content === text || content.includes('\n\n' + text)))
+          return (text && content.includes(text))
             || (image && content.includes('=== 穿搭图片参考 ===') && Array.isArray(message?.content)
               && message.content.some(block => block?.image_url?.url === image));
         })
-        : text && payload[key].includes(text + '\n\n'));
+        : text && payload[key].includes(text));
       if (retainsContribution || JSON.stringify(eventPayload) === body) {
         updateMainChatBodies(turn, body);
         return true;
@@ -20405,7 +20695,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const row = context.chat?.[input.index];
       // 尚未认领的旧楼层必须仍在末尾，已确认的输入可继续等待后续回复。
       return context.chatId === turn.context.chatId && context.name1 === turn.context.name1
-        && context.name2 === turn.context.name2 && row === input.row && row.mes === input.rowText
+        && context.name2 === turn.context.name2 && row === input.row
         && (input === turn.input || context.chat.length === input.index + 1);
     }
 
@@ -20429,13 +20719,15 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         }
         return;
       }
+      // 旧轮次随后可能仍触发同类型的宿主事件，无信号时不能自动归给新轮。
+      const ambiguousType = active?.type === type && !active.awaitingFinalReply;
       cancel();
       if (!mainChatSendingEnabled() || options.signal?.aborted) return;
       const { chat, chatId, name1, name2, streamingProcessor } = P.SillyTavern.getContext();
       if (!chatId || !Array.isArray(chat)) return;
       const turn = active = {
         id: Symbol(), type, context: { chatId, name1, name2 }, boundary: chat.length, streamingProcessor,
-        controller: new P.AbortController(), hostSignal: options.signal, mixed: false,
+        controller: new P.AbortController(), hostSignal: options.signal, mixed: false, ambiguousType,
         eventPayloads: new Map(), recentInjectedBodies: new Map(), bodyBytes: 0, imageReads: new Map(), requestFailures: {},
       };
       if (options.signal) options.signal.addEventListener('abort', cancel, { once: true, signal: turn.controller.signal });
@@ -20570,13 +20862,20 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       let failure = 'REQUEST_CHECK_FAILED';
       try {
         const input = requestInput(turn);
-        if (!input || payload?.[MAIN_CHAT_INJECTED] || !matchesMainChatPayload(payload, turn, input, source)) return;
+        if (!input || payload?.[MAIN_CHAT_INJECTED]) return;
+        const initial = matchesMainChatPayload(payload, turn, input, source);
+        if (!initial) return;
         turn.input = input;
         failure = 'PATCH_BUILD_FAILED';
-        const patch = await prepareMainChatPatch(payload, turn);
+        const buildPatch = await prepareMainChatPatch(payload, turn, initial.key);
         failure = 'REQUEST_CHECK_FAILED';
-        if (!patch || turn.input !== input || !live(turn) || payload[MAIN_CHAT_INJECTED]
-          || !matchesMainChatPayload(payload, turn, input, source)) return;
+        if (turn.input !== input || !live(turn) || payload[MAIN_CHAT_INJECTED]) return;
+        const match = matchesMainChatPayload(payload, turn, input, source);
+        if (!match) return;
+        failure = 'PATCH_BUILD_FAILED';
+        const patch = buildPatch?.(match);
+        debugMainChatMatch(turn, source, match, patch);
+        if (!patch) return;
         if (!patch.key) {
           turn.wearRecord = patch.wearRecord;
           return;
@@ -20636,7 +20935,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         rememberMainChatRequestFailure(turn, source, 'REQUEST_JSON_INVALID');
         return;
       }
-      if (root?.dryRun === true) return;
+      if (root?.dryRun === true || root?.quiet_prompt || root?.automatic_trigger) return;
       const payload = nested ? root?.generate : root;
       if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
         rememberMainChatRequestFailure(turn, source, 'REQUEST_FORMAT_UNSUPPORTED');
@@ -20653,14 +20952,18 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const { streamingProcessor } = P.SillyTavern.getContext();
       const sameSignal = Boolean(signal && (signal === turn.hostSignal || (streamingProcessor !== turn.streamingProcessor
         && streamingProcessor?.type === turn.type && signal === streamingProcessor.abortController?.signal)));
-      const type = payload.type ?? (nested ? root.type ?? (savedChatId === turn.context.chatId ? turn.type : undefined) : undefined);
-      if (!matchesMainChatPayload(payload, turn, input, source, sameSignal, type)) return;
+      let { type } = payload;
+      if (type === undefined && nested) type = root.type === undefined && savedChatId === turn.context.chatId ? turn.type : root.type;
+      const match = matchesMainChatPayload(payload, turn, input, source, sameSignal, type);
+      if (!match) return;
       turn.input = input;
       // 同一轮的多个入口可以并行，异常阶段只跟随当前这一次组装和写入。
       let failure = 'PATCH_BUILD_FAILED';
-      /** 提交序列化改动，或在主请求放行时记录没有可发送内容。 @param {object|undefined} patch 本轮计算出的请求改动。 @returns {string|undefined} 可替换的 JSON 请求体。 */
-      const finish = patch => {
-        if (turn.input !== input || !live(turn) || signal?.aborted) return;
+      /** 提交序列化改动，或在主请求放行时记录没有可发送内容。 @param {Function|undefined} buildPatch 本轮准备好的组装函数。 @returns {string|undefined} 可替换的 JSON 请求体。 */
+      const finish = buildPatch => {
+        if (turn.input !== input || !live(turn) || signal?.aborted || turn.ambiguousType && !sameSignal) return;
+        const patch = buildPatch?.(match);
+        debugMainChatMatch(turn, source, match, patch);
         if (!patch) {
           // 同步 XHR 无法等待本地图。把诊断留给异步发送路径或轮次结束，以免提前报无图。
           if (!synchronous && turn.pinnedNoContent) recordMainChatSelectionResult(turn);
@@ -20682,11 +20985,11 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         return result;
       };
       try {
-        const patch = prepareMainChatPatch(payload, turn, synchronous);
-        return patch?.then ? patch.then(finish).catch(
+        const buildPatch = prepareMainChatPatch(payload, turn, match.key, synchronous);
+        return buildPatch?.then ? buildPatch.then(finish).catch(
           /** 异步注入失败时保留网络层原有放行行为。 @returns {undefined} 使用原请求。 */
           () => { if (!signal?.aborted) reportInjectionFailure(turn, source, failure); },
-        ) : finish(patch);
+        ) : finish(buildPatch);
       } catch {
         if (!signal?.aborted) reportInjectionFailure(turn, source, failure);
       }
