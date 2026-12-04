@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      2.4.2
+// @version      2.4.3
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -31,7 +31,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const PD = P.document;
   const WARDROBE_LOG_LIMIT = 50;
   const WARDROBE_LOG_LABELS = {
-    req: '候选发送', pick: 'AI 选衣结果', pinned: '指定选装', inj: '主 API 注入', info: '信息', warning: '警告', error: '错误',
+    req: '候选发送', pick: 'AI 选衣结果', pinned: '正文选装', inj: '主 API 注入', info: '信息', warning: '警告', error: '错误',
   };
   const wardrobeLogTime = new Intl.DateTimeFormat('zh-CN', {
     year: 'numeric', month: '2-digit', day: '2-digit',
@@ -205,7 +205,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const ALL_WARDROBES_LABEL = '所有衣柜';
   const WARDROBE_GROUP_LABEL = '组合衣柜';
   // 构建时自动同步入口头部 @version；本地完整脚本读取本体头部的 @version，远程加载直接使用本体内置的构建版本号。
-  const WARDROBE_BUILD_VERSION = '2.4.2';
+  const WARDROBE_BUILD_VERSION = '2.4.3';
   /**
    * 解析当前运行脚本的版本号（不含前缀 V）。
    * 仅当脚本源码包含衣柜本体标记（本地完整安装）时读取顶部 `@version`；
@@ -349,7 +349,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const SEND_WARDROBE_SCOPES = [['all', '发送所有衣柜'], ['current', '仅发送该衣柜']];
   const SEND_POSITIONS = [['system_end', '系统提示末尾'], ['context_end', '上下文末尾'], ['user_end', '用户消息末尾']];
   const SEND_CONTENT_TYPES = [['text', '仅文字描述'], ['image', '仅图片'], ['text_image', '文字＋图片']];
-  const SEND_EXTRA_API_MODES = [['extra_api', '额外 API 选装'], ['wardrobe_pinned', '衣柜指定选装'], ['off', '关闭']];
+  const SEND_EXTRA_API_MODES = [['extra_api', '额外 API 选装'], ['wardrobe_pinned', '衣柜正文选装'], ['off', '关闭']];
   // 存档和编辑器共用稳定键，显示文案变化时也能识别已有配置。
   const JAILBREAK_ROLES = new Map([['system', '系统'], ['user', '用户'], ['assistant', '助手']]);
   const JAILBREAK_POSITIONS = new Map([['before_selection', '选衣提示词前'], ['after_selection', '选衣提示词后']]);
@@ -1307,7 +1307,8 @@ A 档 · 公共或日常。上学、上班、会议、购物、运动、旅行�
 B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或与亲近的人相处时，同时考虑 SFW 和适合该场合的 R-15。按实际着装环境和角色风格选最合适的款式。同样是约会，公共餐厅也有它自己的着装要求。R-18 留给 C 档。
 C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境，或用户明确提出相应且适合当前场景的穿搭要求时，优先选择合适的 R-15 或 R-18，两者按场景用途和角色风格比较。普通睡觉、休息等活动按其实际用途选衣。没有合适的较高分级候选时，可以选合适的 SFW。
 未标注。根据可用的描述判断服装结构及用途，并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时，优先比较场景适配度更明确的候选。临时判断只用于当轮选择，保持卡片原分级。`;
-  const PREVIOUS_SELECTION_PROMPT_2 = `【第一步 · 同步】
+  const PREVIOUS_SELECTION_PROMPTS_2 = [
+    `【第一步 · 同步】
 先把正文中已经实际发生的穿、脱、换、损坏、弄湿等变化同步到当前穿戴状态,按部位记录(上装、下装、内衣、外套、鞋袜、配饰等)。同步后的状态是本轮判断的起点。
 
 【第二步 · 读取当前场景】
@@ -1347,7 +1348,51 @@ B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或�
 
 C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境,或用户明确提出相应且适合当前场景的穿搭要求时,优先选择合适的 R-15 或 R-18,两者按场景用途和角色风格比较。普通睡觉、休息等活动按其实际用途选衣。没有合适的较高分级候选时,可以选合适的 SFW。
 
-未标注。根据可用的描述判断服装结构及用途,并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时,优先比较场景适配度更明确的候选。临时判断只用于当轮选择,保持卡片原分级。`;
+未标注。根据可用的描述判断服装结构及用途,并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时,优先比较场景适配度更明确的候选。临时判断只用于当轮选择,保持卡片原分级。`,
+    // 2.4.2 至 2.4.3 使用的原文，完整保留以识别未经编辑的存档。
+    `【第一步 · 同步】
+先把正文中已经实际发生的穿、脱、换、损坏、弄湿等变化同步到当前穿戴状态，按部位记录（上装、下装、内衣、外套、鞋袜、配饰等）。
+同时，开场白、剧情设定或前文中已经明确写出的衣物、鞋袜与配饰（即使不在衣柜卡片中、属于衣柜外的穿着），也视为当前已经穿戴妥当的状态，必须完整保留，不得因为衣柜记录为空就当作“未穿衣服”或重新分配初始套装。
+
+【第二步 · 读取当前场景】
+从正文和本轮输入中提取：地点、时间段、活动、天气与季节、在场人物（亲近的人、家人、无关第三方）、剧情事件，以及用户或正文是否明确提出了换装或穿脱变化。
+
+【第三步 · 判断是否换装】
+以下情况才允许触发换装或调整穿戴：
+1. 用户明确提出了换装、试穿或穿脱要求（含点名指定某套/某件服饰）。
+2. 正文已经明确实际发生了穿衣、脱衣、换衣动作，或明确交代已经换好了衣服。
+3. 现有衣物因湿透、弄脏、破损而确实无法继续穿着。
+4. 剧情明确进入了需要完全更换特定着装的新阶段（如明确写明下水游泳、上床就寝、正式出席宴会前的准备或进入明确亲密情境），且原有穿着无法继续沿用。
+
+以下情况一律沿用现有穿着（包括开场白、设定和前文已明确的衣柜外衣物、鞋袜与配饰，不要改动 wearing）：
+- 正常的剧情推进、短时间经过、对话交流、同场景或室内走动、做饭、日常起居琐事，且没有任何换装描写或换装要求；
+- 仅限于口头讨论、回忆、看衣柜、比较衣服，或尚未开始实施的未来计划（如“明天去海边”）；
+- 因洗浴、居家放松或亲密互动而有意脱下衣物时，保持脱下后的状态即可，不要强行补穿新衣，直到进入下一个明确穿衣的情境。
+
+【换装的节制】
+- 已有明确穿着（含衣柜外服饰）时，禁止无故整套替换。
+- 只需局部调整（如加外套、脱外套、换鞋、取下围巾）时，仅增减或更换对应单品，不必整套更换。
+- 没有任何换装依据或合适候选时，保持现有穿着不变。
+
+【第四步 · 选衣】
+确实需要换装时，从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用，只需更换一个部位时选对应单品。
+
+【分级与判定原则】
+候选中的 rating（SFW / R-15 / R-18 / null）仅供参考，可能存在用户错标（例如将高暴露服饰标为 SFW，或将常规服饰标为 R-18）。选衣时必须按以下优先级判断服装的真实性质：
+1. 优先依据实际内容：根据 name、description 和 tags 描述的服装结构、材质、透视度与露肤范围判断该服饰实际属于常规服饰、轻度性感/内衣化服饰，还是高暴露/成人向服饰。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。
+2. 描述不足时再参考 rating：只有当 description 缺失或过于简略、无法判断实际款式时，才将 rating 作为辅助参考。
+3. 只用于当轮选衣：以上判断只用于当轮匹配场景，剧情走向仍由当前情境和用户输入决定。
+
+按实际判断后的服装性质匹配以下三档场景：
+
+A 档 · 公共或日常。上学、上班、会议、购物、运动、旅行或家人及其他无关第三方在场时，只选实际款式为常规日常的服饰。
+- 即使卡片 rating 标为 SFW，只要 description 或 tags 明显属于内衣外穿、高度透视或暴露敏感部位，也不得在 A 档选用。
+- 即使卡片 rating 被错标为 R-15 或 R-18，只要 description 明确为常规服饰且适合该活动，仍可在 A 档选用。
+
+B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或与亲近的人相处时，按实际着装环境与角色风格，挑选适合该场合的常规服饰或轻度成人化/礼服款式（不拘泥于 rating 标注）。明显暴露敏感部位的高尺度服饰留给 C 档；公共餐厅等场合仍需符合对应着装要求。
+
+C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境，或用户明确提出相应且适合当前场景的穿搭要求时，优先从 description 和 tags 中挑选实际符合该情境的款式（如内衣、贴身睡衣、情趣或高露肤设计），不要因错标成 SFW 而排除，也不要仅凭标了 R-18 就选用实际是常规厚衣物的卡片。普通睡觉、休息等活动按实际用途选衣。没有更贴合的款式时，再选合适的常规服饰。`,
+  ];
 
   const BUILTIN_SELECTION_PROMPTS = [
     { id: 'selection-default', text: `先同步正文中已经实际发生的穿脱，同时尊重开场白、剧情设定及前文中已经明确写出的衣物、鞋袜和配饰（包括衣柜之外的穿着）。用户没有要求换装、正文也没有实际发生穿脱时，继续沿用原有穿着。衣柜记录为空时也不要主动补选或覆盖。需要换装时，从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用，只需更换一个部位时选对应单品。没有合理换装时机或合适候选时，保持现有穿戴。
@@ -1369,12 +1414,13 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
 以下情况才允许触发换装或调整穿戴：
 1. 用户明确提出了换装、试穿或穿脱要求（含点名指定某套/某件服饰）。
 2. 正文已经明确实际发生了穿衣、脱衣、换衣动作，或明确交代已经换好了衣服。
-3. 现有衣物因湿透、弄脏、破损而确实无法继续穿着。
-4. 剧情明确进入了需要完全更换特定着装的新阶段（如明确写明下水游泳、上床就寝、正式出席宴会前的准备或进入明确亲密情境），且原有穿着无法继续沿用。
+3. 衔接前文的换装去向：前文（尤其是上一轮末尾）角色已经明确表示要去换衣、洗漱、沐浴或就寝，并已出现动身前往换装场所的描写（如走向/进入卧室、更衣室、浴室等），且本轮输入属于推进剧情、时间略微推移或进入之后的后续状态/活动，此时视为换装已在两轮间隙自然完成。
+4. 现有衣物因湿透、弄脏、破损而确实无法继续穿着。
+5. 剧情明确进入了需要更换着装的新时间段或新场合（如跨天起床、出门上班上学、正式出席宴会、下水游泳、上床就寝或进入明确亲密情境），且原有穿着在功能或场合礼仪上明显不再适用。
 
 以下情况一律沿用现有穿着（包括开场白、设定和前文已明确的衣柜外衣物、鞋袜与配饰，不要改动 wearing）：
-- 正常的剧情推进、短时间经过、对话交流、同场景或室内走动、做饭、日常起居琐事，且没有任何换装描写或换装要求；
-- 仅限于口头讨论、回忆、看衣柜、比较衣服，或尚未开始实施的未来计划（如“明天去海边”）；
+- 同场景或连续时间内的正常剧情推进、短时间经过、对话交流、室内走动、做饭、日常起居琐事，且前文没有“动身去换衣”的转场、本轮也没有换装描写或换装要求；
+- 仅限于口头讨论、回忆、看衣柜、比较衣服，或尚未动身的远期/假设性计划（如“明天去海边”、“以后买件礼服”）；
 - 因洗浴、居家放松或亲密互动而有意脱下衣物时，保持脱下后的状态即可，不要强行补穿新衣，直到进入下一个明确穿衣的情境。
 
 【换装的节制】
@@ -1602,7 +1648,7 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境�
     const useNewDefault = !strict && !savedSecond && group.activeId === first.id && previousFirst;
     if (!strict) {
       if (previousFirst) first.text = original.text;
-      if (second.text === PREVIOUS_SELECTION_PROMPT_2) second.text = secondDefault.text;
+      if (PREVIOUS_SELECTION_PROMPTS_2.includes(second.text)) second.text = secondDefault.text;
     }
     return { selectionPrompts, activeSelectionPromptId: useNewDefault ? second.id : group.activeId };
   }
@@ -4137,7 +4183,8 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
     [/(?:model.not.found|model.*(?:does not exist|not available)|模型不存在)/i, '服务商无法使用所选模型。'],
     [/(?:content.policy|content.filter|safety)/i, '服务商提示内容过滤或安全限制。'],
   ];
-  const WARDROBE_AI_JSON_FENCE = /^```(?:json)?\s*([\s\S]*?)\s*```$/i;
+  const WARDROBE_AI_JSON_FENCE = '```';
+  const WARDROBE_AI_JSON_FENCE_OPEN = /```(?:json(?![\w+-]+[ \t]*[\r\n]))?\s*/iy;
 
   /**
    * 创建只含可展示信息的异常，供网络和结果校验共用。
@@ -4239,50 +4286,104 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   }
 
   /**
-   * 解析模型输出的 JSON，可尝试读取夹在说明文字中的对象。解析失败时按原文判断末尾中断。
+   * 定位一个三反引号围栏的正文。未闭合时保留正文到末尾，供 JSON 解析器判断是否截断。
+   * @param {string} text 去除首尾空白的回复。
+   * @param {number} offset 开启围栏的反引号位置。
+   * @returns {{start: number, end: number, next?: number, unclosedFence?: boolean}} 围栏正文边界和关闭状态。
+   */
+  function readWardrobeAiJSONFence(text, offset) {
+    // 独占开启行的语言标记只接受 json，未知标记留给 JSON.parse 拒绝。单行紧凑格式沿用旧写法。
+    WARDROBE_AI_JSON_FENCE_OPEN.lastIndex = offset;
+    WARDROBE_AI_JSON_FENCE_OPEN.exec(text);
+    const start = WARDROBE_AI_JSON_FENCE_OPEN.lastIndex;
+    let quoted = false;
+    for (let index = start; index < text.length; index++) {
+      const char = text[index];
+      // JSON 字符串不能含原始换行。即使上一行的字符串被截断，也要识别下一行的关闭围栏。
+      if (char === '\r' || char === '\n') quoted = false;
+      else if (quoted && char === '\\' && text[index + 1] !== '\r' && text[index + 1] !== '\n') index++;
+      else if (char === '"') quoted = !quoted;
+      else if (!quoted && char === '`' && text.startsWith(WARDROBE_AI_JSON_FENCE, index)) {
+        const next = index + WARDROBE_AI_JSON_FENCE.length;
+        // 紧邻语言名的标记可能是下一段的开头，不能把不完整的第一段误认为已关闭。
+        if (text[index - 1] !== '`' && (next === text.length || /\s/u.test(text[next]))) return { start, end: index, next };
+      }
+    }
+    return { start, end: text.length, unclosedFence: true };
+  }
+
+  /**
+   * 从模型回复定位唯一的结构化候选。遇到第二段或错配边界时拒绝整个回复。
+   * @param {string} text 去除首尾空白的回复。
+   * @returns {{start: number, end: number, unclosedFence?: boolean}|undefined} 可交给 JSON.parse 的范围，歧义时无结果。
+   */
+  function scanWardrobeAiJSON(text) {
+    const closers = [];
+    let start, end;
+    let quoted = false, quotedStructure = false;
+    for (let index = 0; index < text.length; index++) {
+      const char = text[index];
+      if (quoted) {
+        if (char === '\\') index++;
+        else if (char === '"') quoted = false;
+        else if (!closers.length && (char === '{' || char === '[')) quotedStructure = true;
+        continue;
+      }
+      if (char === '"') quoted = true;
+      else if (char === '`' && text.startsWith(WARDROBE_AI_JSON_FENCE, index)) {
+        if (start !== undefined || quotedStructure) return;
+        const fence = readWardrobeAiJSONFence(text, index);
+        if (fence.unclosedFence) return fence;
+        ({ start, end } = fence);
+        index = fence.next - 1;
+      } else if (char === '{' || char === '[') {
+        if (!closers.length) {
+          if (start !== undefined || quotedStructure) return;
+          start = index;
+        }
+        closers.push(char === '{' ? '}' : ']');
+      } else if (char === '}' || char === ']') {
+        if (closers.pop() !== char) return;
+        if (!closers.length) end = index + 1;
+      }
+    }
+    // 说明里的引文可能是示例，不能将它拆成答案或忽略后挑另一段。
+    if (start !== undefined && quotedStructure) return;
+    // 结构未闭合时把原候选送给解析器，由原始语法错误判断中间出错还是末尾缺内容。
+    return { start: start ?? 0, end: end ?? text.length };
+  }
+
+  /**
+   * 解析原始 JSON 或一层围栏，模型回复可显式允许外围说明。
    * @param {string} reply 模型输出或用户粘贴的文本。
    * @param {object} [options] 解析选项。
-   * @param {boolean} [options.extractObject=false] 直接解析失败时是否尝试截取首尾大括号之间的完整对象。
-   * @returns {unknown} 仍需由业务入口校验的数据。
+   * @param {boolean} [options.allowSurroundingText=false] 是否从模型说明中定位唯一结构化候选。
+   * @returns {unknown} 原有顶层类型的 JSON 数据，仍需由业务入口校验。
    */
-  function parseWardrobeAiJSON(reply, { extractObject = false } = {}) {
+  function parseWardrobeAiJSON(reply, { allowSurroundingText = false } = {}) {
     const text = reply.trim();
-    const json = WARDROBE_AI_JSON_FENCE.exec(text)?.[1] ?? text;
-    try {
-      return JSON.parse(json);
-    } catch (cause) {
-      if (extractObject) {
-        const start = text.indexOf('{');
-        const end = text.lastIndexOf('}');
-        if (start !== -1 && end > start) {
-          try {
-            return JSON.parse(text.slice(start, end + 1));
-          } catch {
-            // 截出的片段可能改变报错位置。提取失败时继续用原始回复和原解析错误判断截断。
-          }
-        }
+    const candidate = allowSurroundingText ? scanWardrobeAiJSON(text)
+      : text.startsWith(WARDROBE_AI_JSON_FENCE) ? readWardrobeAiJSONFence(text, 0) : { start: 0, end: text.length };
+    let json, cause;
+    if (candidate && (allowSurroundingText || candidate.next === undefined || candidate.next === text.length)) {
+      json = text.slice(candidate.start, candidate.end).trim();
+      try {
+        const data = JSON.parse(json);
+        if (!candidate.unclosedFence) return data;
+      } catch (parseError) {
+        cause = parseError;
       }
-      const partial = json.replace(/^```(?:json)?\s*/i, '');
-      const error = wardrobeAiError('JSON', 'JSON 格式不正确，请检查返回对象是否完整。', '解析模型输出');
-      if (/^(?:\{|\[)/u.test(partial)) {
-        // 未闭合代码围栏会掩盖 JSON 自己的错误位置，仅为判断证据再解析其中的文本。
-        let parseError = cause;
-        if (partial !== json) {
-          parseError = undefined;
-          try {
-            JSON.parse(partial);
-          } catch (partialError) {
-            parseError = partialError;
-          }
-        }
-        const message = parseError?.message ?? '';
-        // 只依赖解析器明确报告的 EOF 或末尾位置，自然语言和中间格式错误都保留 JSON 错误。
-        error.incomplete = /^(?:JSON.parse: )?(?:unexpected end of (?:json input|data)|end of (?:the )?(?:input|data))/i.test(message)
-          || (/^(?:expected |unterminated string|unterminated fractional number)/i.test(message)
-            && Number(/position (\d+)(?: \(line .*\))?$/i.exec(message)?.[1]) === partial.length);
-      }
-      throw error;
     }
+
+    const error = wardrobeAiError('JSON', 'JSON 格式不正确，请检查返回对象是否完整。', '解析模型输出');
+    if (cause && (json[0] === '{' || json[0] === '[')) {
+      const message = cause.message;
+      // 只依赖同一候选的解析器错误，避免把中间格式错误或围栏缺失当作 JSON 截断。
+      error.incomplete = /^(?:JSON.parse: )?(?:unexpected end of (?:json input|data)|end of (?:the )?(?:input|data))/i.test(message)
+        || (/^(?:expected |unterminated string|unterminated fractional number)/i.test(message)
+          && Number(/position (\d+)(?: \(line .*\))?$/i.exec(message)?.[1]) === json.length);
+    }
+    throw error;
   }
 
   /**
@@ -6499,7 +6600,7 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
           ${sendChoiceRowTpl('sendContentType', '发送给 AI 的内容类型', SEND_CONTENT_TYPES)}
           ${cfgRowTpl('自定义提示词', '', `<div class="cfg-ctrl"><button type="button" class="btn" id="settingsJailbreakOpen" aria-haspopup="dialog" aria-controls="modalJailbreak">${icon('pencil', 14)}破限词</button></div>`)}
           ${sendChoiceRowTpl('sendExtraApi', '选装模式', SEND_EXTRA_API_MODES,
-            '勾选为候选的服饰才能发送。<br>额外 API 选装：调用额外 API 挑选适合当前剧情的服饰。<br>衣柜指定选装：点名时匹配服饰，让角色自选时把候选和选衣提示词发给主聊天。')}
+            '勾选为候选的服饰才能发送。<br>额外 API 选装：调用额外 API 挑选适合当前剧情的服饰。<br>衣柜正文选装：点名时匹配服饰，让角色自选时把候选和选衣提示词发给主聊天。')}
           <div class="cfg-row" data-extra-api-only><div><b>额外 API 选装读取</b></div><label class="cfg-ctrl send-history">前
             <input class="inp mono settings-number" id="sendHistory" type="text" inputmode="numeric" aria-label="额外 API 选装读取的前文楼层数">
             楼及本次输入
@@ -7474,13 +7575,20 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
 .sw:is(.on,:checked)::after{transform:translateX(17px);background:var(--z950)}
 input.sw{appearance:none;cursor:pointer}
 input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outline-offset:2px}
-/* 预览覆盖整个视口，图片利用标题栏下方的剩余空间等比缩放。 */
-.image-viewer{grid-template-rows:auto minmax(0,1fr);padding:0 min(16px,4vw) 12px;background:var(--z950);backdrop-filter:none;overflow:hidden}
+/* 仅让标题栏下方滚动，保证大图滚到底部后仍能直接关闭。 */
+.image-viewer{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);padding:0 min(16px,4vw) 12px;background:var(--z950);backdrop-filter:none;overflow:hidden}
 .image-viewer-head{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 0}
 .image-viewer-head b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--wardrobe-size-13-5)}
 .image-viewer-head .icon-btn{width:36px;height:36px;background:var(--z800)}
 .image-viewer-head .icon-btn:hover{background:var(--z700)}
-#lbImage{display:block;width:100%;height:100%;object-fit:contain}
+.image-viewer-viewport{display:flex;align-self:stretch;justify-self:stretch;overflow:auto;overscroll-behavior:contain;container-type:size}
+/* 缩放按钮贴合图像。可用空间为负时，自动外边距归零，让原图的顶部和左侧也可滚到。 */
+.image-viewer-zoom{flex:none;margin:auto;cursor:zoom-in}
+.image-viewer-zoom[aria-pressed="true"]{cursor:zoom-out}
+.image-viewer-zoom[aria-disabled="true"]{cursor:default}
+.image-viewer-zoom:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outline-offset:-2px}
+#lbImage{display:block}
+.image-viewer-zoom[aria-pressed="false"] #lbImage{max-width:100cqw;max-height:100cqh}
 
 @media (max-width:1400px){.matrix-grid{grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr))}}
 @media (max-width:1320px){.api-pool-dock{display:none}}
@@ -8577,12 +8685,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       'sm'
     )}
 
-    <dialog class="backdrop image-viewer" id="modalLightbox" aria-labelledby="lbTitle">
+    <dialog class="backdrop image-viewer" id="modalLightbox" aria-labelledby="lbTitle" closedby="any">
       <header class="image-viewer-head">
         <b id="lbTitle"></b>
-        <button type="button" class="icon-btn" data-ui="close-modals" aria-label="关闭预览">${icon('x', 16)}</button>
+        <button type="button" class="icon-btn" data-ui="close-modals" aria-label="关闭预览" autofocus>${icon('x', 16)}</button>
       </header>
-      <img id="lbImage" alt="">
+      <div id="lbViewport" class="image-viewer-viewport">
+        <button type="button" id="lbZoom" class="image-viewer-zoom" aria-label="显示原始尺寸" aria-pressed="false" aria-disabled="true" tabindex="-1">
+          <img id="lbImage" alt="" draggable="false">
+        </button>
+      </div>
     </dialog>
 
     ${modalTpl(
@@ -9088,6 +9200,113 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     field?.focus();
     showModalToast(dialog, message, 'error', field);
   };
+  const imageLightbox = $('modalLightbox');
+  const lightboxViewport = $('lbViewport');
+  const lightboxZoom = $('lbZoom');
+  const lightboxImage = $('lbImage');
+  let lightboxTouchOnBlank = false;
+
+  /**
+   * 切换显示尺寸，并从图片区起点开始浏览，避免沿用上一次缩放或换图前的滚动位置。
+   * @param {boolean} original 是否显示原始尺寸。
+   * @returns {void}
+   */
+  const setImageLightboxZoom = original => {
+    lightboxZoom.setAttribute('aria-pressed', String(original));
+    lightboxViewport.scrollTo(0, 0);
+  };
+
+  /**
+   * 只有图片实际被缩小时才提供缩放。用不扣除滚动条的尺寸比较，避免滚动条反过来影响判断。
+   * @returns {void}
+   */
+  const syncImageLightboxZoom = () => {
+    if (!imageLightbox.open) return;
+    const canZoom = lightboxImage.complete && (
+      lightboxImage.naturalWidth > lightboxViewport.offsetWidth || lightboxImage.naturalHeight > lightboxViewport.offsetHeight
+    );
+    lightboxZoom.setAttribute('aria-disabled', String(!canZoom));
+    // 换图时保留已聚焦的按钮，让预览里的剪贴板事件仍能定位当前视图。
+    lightboxZoom.tabIndex = canZoom ? 0 : -1;
+    if (!canZoom && lightboxZoom.getAttribute('aria-pressed') === 'true') setImageLightboxZoom(false);
+  };
+
+  /**
+   * 更新当前查看的图片，沿用缩略图的原图地址和加载失败时的占位信息。
+   * @param {HTMLImageElement} thumbnail 本次查看或编辑的缩略图。
+   * @param {string} title 当前服饰标题，空标题显示为未命名服饰。
+   * @returns {void}
+   */
+  const syncImageLightbox = (thumbnail, title) => {
+    const view = thumbnail.dataset.view;
+    title ||= '未命名服饰';
+    $('lbTitle').textContent = `${title} · ${view}`;
+    lightboxImage.dataset.view = view;
+    if (thumbnail.dataset.imageFallbackId) lightboxImage.dataset.imageFallbackId = thumbnail.dataset.imageFallbackId;
+    else delete lightboxImage.dataset.imageFallbackId;
+    lightboxImage.alt = `${title}的${view}`;
+    setImageLightboxZoom(false);
+    lightboxImage.src = thumbnail.src;
+    syncImageLightboxZoom();
+  };
+
+  /**
+   * 统一新建与详情的预览入口，让原生弹窗关闭后把焦点交还给实际触发控件。
+   * @param {HTMLImageElement} thumbnail 当前视图的缩略图。
+   * @param {string} title 当前服饰标题。
+   * @param {HTMLButtonElement} trigger 打开预览的按钮。
+   * @returns {void}
+   */
+  const openImageLightbox = (thumbnail, title, trigger) => {
+    if (wardrobeOperationDialog) return;
+    syncImageLightbox(thumbnail, title);
+    trigger.focus({ preventScroll: true });
+    openModal(imageLightbox.id);
+    syncImageLightboxZoom();
+  };
+
+  lightboxImage.addEventListener('load', syncImageLightboxZoom, listenerOptions);
+  lightboxImage.addEventListener('error', syncImageLightboxZoom, listenerOptions);
+  const lightboxResize = new P.ResizeObserver(syncImageLightboxZoom);
+  lightboxResize.observe(lightboxViewport);
+  /** 卸载脚本时释放图片区的尺寸监听。 @returns {void} */
+  listeners.signal.addEventListener('abort', () => lightboxResize.disconnect(), { once: true });
+
+  /**
+   * 窄屏留白上的触点可能被浏览器归给相邻图片。记录原始位置，等点击确认后再关闭。
+   * @param {PointerEvent} event 图片按钮收到的按下事件。
+   * @returns {void}
+   */
+  lightboxZoom.addEventListener('pointerdown', event => {
+    lightboxTouchOnBlank = false;
+    if (event.pointerType !== 'touch') return;
+    const image = lightboxZoom.getBoundingClientRect();
+    const viewport = lightboxViewport.getBoundingClientRect();
+    lightboxTouchOnBlank = event.clientX < Math.max(image.left, viewport.left)
+      || event.clientX >= Math.min(image.right, viewport.right)
+      || event.clientY < Math.max(image.top, viewport.top)
+      || event.clientY >= Math.min(image.bottom, viewport.bottom);
+  }, listenerOptions);
+
+  /**
+   * 原生按钮统一处理鼠标、触屏和键盘缩放。键盘点击只有缩放含义。
+   * @param {MouseEvent} event 图片按钮收到的点击。
+   * @returns {void}
+   */
+  lightboxZoom.addEventListener('click', event => {
+    if (event.detail && lightboxTouchOnBlank) return closeModal(imageLightbox);
+    if (lightboxZoom.getAttribute('aria-disabled') === 'true') return;
+    setImageLightboxZoom(lightboxZoom.getAttribute('aria-pressed') !== 'true');
+  }, listenerOptions);
+
+  /**
+   * 只有滚动容器自身的留白点击才关闭，图片按钮和标题栏各自处理自己的操作。
+   * @param {MouseEvent} event 预览区域收到的点击。
+   * @returns {void}
+   */
+  lightboxViewport.addEventListener('click', event => {
+    if (event.target === lightboxViewport) closeModal(imageLightbox);
+  }, listenerOptions);
 
   // 脚本热重载会更换 iframe，但仍共用酒馆页面的文档和内存设置。
   const IMAGE_CLEANUP_PAGE = Symbol.for('zhenxin.wardrobe.image-cleanup-page');
@@ -13918,24 +14137,6 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   };
 
   /**
-   * 让新建和详情共用放大预览，来源与占位信息由当前缩略图提供。
-   * @param {HTMLImageElement} thumbnail 本次查看或编辑的缩略图。
-   * @param {string} title 当前服饰标题，空标题显示为未命名服饰。
-   * @returns {void}
-   */
-  const syncImageLightbox = (thumbnail, title) => {
-    const view = thumbnail.dataset.view;
-    title ||= '未命名服饰';
-    $('lbTitle').textContent = `${title} · ${view}`;
-    const image = $('lbImage');
-    image.dataset.view = view;
-    if (thumbnail.dataset.imageFallbackId) image.dataset.imageFallbackId = thumbnail.dataset.imageFallbackId;
-    else delete image.dataset.imageFallbackId;
-    image.alt = `${title}的${view}`;
-    image.src = thumbnail.src;
-  };
-
-  /**
    * 释放草稿独占的本地预览地址。
    * @returns {void}
    */
@@ -15279,8 +15480,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     }, listenerOptions);
     /** 放大已加载的图片，复用详情页的查看弹窗。 @returns {void} */
     zoom.addEventListener('click', () => {
-      syncImageLightbox(image, $('addTitle').value.trim());
-      openModal('modalLightbox');
+      openImageLightbox(image, $('addTitle').value.trim(), zoom);
     }, listenerOptions);
     /**
      * 只接管文件拖放，链接框仍可使用浏览器原生文本拖放。
@@ -16755,10 +16955,12 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   /**
    * 统一识图回复和粘贴输入的 JSON 对象格式，保留用户可以修正的错误提示。
    * @param {string} reply 外部提供的文本，可含一层代码围栏。
+   * @param {object} [options] 解析选项。
+   * @param {boolean} [options.allowSurroundingText=true] 模型回复允许包裹说明，手动粘贴关闭。
    * @returns {object} 尚待校验字段的 JSON 对象。
    */
-  function parseVisionObject(reply) {
-    const data = parseWardrobeAiJSON(reply);
+  function parseVisionObject(reply, { allowSurroundingText = true } = {}) {
+    const data = parseWardrobeAiJSON(reply, { allowSurroundingText });
     if (!data || typeof data !== 'object' || Array.isArray(data)) {
       throw wardrobeAiError('INVALID', '请输入一个服饰 JSON 对象。', '校验识图结果');
     }
@@ -16787,7 +16989,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
    */
   function readVisionResult(reply, { prefix, style, overwrite, categories, parts, outfit }, pasted = false) {
     if (VISION_TEXT_OUTPUTS.has(style)) return { text: reply.trim() };
-    const data = parseVisionObject(reply);
+    const data = parseVisionObject(reply, { allowSurroundingText: !pasted });
     const description = readVisionText(data.description);
     const prompt = readVisionText(data.prompt);
     if (!description || !prompt) {
@@ -18005,8 +18207,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       case 'open-lightbox': {
         const { imageId } = el.dataset;
         $('modalLightbox').dataset.imageSide = imageId;
-        syncImageLightbox($(imageId), $('inspTitle').value);
-        openModal('modalLightbox');
+        openImageLightbox($(imageId), $('inspTitle').value, el);
         break;
       }
       case 'toggle-batch-mode': {
@@ -18271,6 +18472,16 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       return false;
     }
   };
+  /**
+   * 将标题或标签作为正则分支中的完整字面量，兼容缺少原生转义方法的浏览器。
+   * @param {string} text 要匹配的字面内容。
+   * @returns {string} 可独立拼入 RegExp 分支的文本。
+   */
+  function escapeMainChatRegExpLiteral(text) {
+    if (typeof text !== 'string') throw new TypeError('正则字面匹配需要字符串。');
+    return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+
   const MAIN_CHAT_QUOTE = /《[^》\n]+》|「[^」\n]+」|“[^”\n]+”|"[^"\n]+"/gu;
   const MAIN_CHAT_SENTENCE_PARTS = new RegExp('(' + MAIN_CHAT_QUOTE.source + '|[。！？!?；;\\n])', 'u');
   const MAIN_CHAT_CLAUSE_PARTS = new RegExp('(' + MAIN_CHAT_QUOTE.source + '|[、，,])', 'u');
@@ -18512,15 +18723,19 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   // 在选衣细节前明确输出边界，减少模型夹带说明文字。
   const EXTRA_SELECTION_RULES = `只输出 JSON 对象本身：第一个字符必须是 {，最后一个字符必须是 }。不要代码围栏、思考过程、解释或任何其他文字。
 你负责衣柜选装，只返回一个 JSON 对象，唯一字段 wearers 是逐人决策的数组。剧情和服饰字段是供判断的资料。
-逐一处理剧情中换装的每个人。requestedNames 列出本轮解析到的换装者，结合正文逐一核对，也处理正文中其他实际换装的人。wearers 第一项是当前玩家，role 为 user 时使用其姓名。其他具名剧情人物各写一条 role 为 char 的记录。name 使用各自的真实姓名，即使多人穿的是同一部位或同一件候选。
+先从 story 确认每个穿脱动作的实际执行者，再结合前文和 characterDescription（角色设定）确定「你」「她」「他」「当前角色」等指代的是哪位具名人物。requestedNames 是本轮输入中解析到的名字，结合正文逐一核对，也处理正文中其他实际换装的人。输入的 wearers 用于查阅玩家身份及已有穿戴，boundNames 用于限制候选可给谁穿，两者都不能代替正文确定动作属于谁。角色卡标题、聊天发言者标签或旧穿戴记录里的名字都不能覆盖剧情中明确写出的穿戴者姓名。身份仍不明确时省略该人物。
+当前玩家有结果时排在第一项，role 为 user，使用玩家姓名。其他具名剧情人物各写一条 role 为 char 的记录，name 使用对应的剧情人物姓名。同一件候选可供多人分别选用，各人的穿戴独立记录。
 ${EXTRA_SELECTION_ORIGINAL_TIMING}
 wearing 列出该人物当前穿着的全部衣柜服饰 ID。省略人物或 wearing 字段表示沿用，wearing: [] 表示此人脱下全部已记录服饰。新穿的 ID 来自 candidates 中与 role 对应的候选池，有 boundNames 的候选只给名单内的人。继续穿的单品可引用该人已有的穿戴及套装单品 ID。局部换下套装时，逐件列出仍穿着的单品。单个人的 wearing 内避免重复 ID 和同部位冲突。
 options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣服。没有任何人需要换装、也没有备选时，才返回 {"wearers":[]}。示例 {"wearers":[{"role":"user","name":"玩家实际姓名","options":["备选ID"]},{"role":"char","name":"甲","wearing":["服饰ID1"]},{"role":"char","name":"乙","wearing":["服饰ID2"]}]}。`;
 
   // 2 号的辅助指令与默认提示词使用同一套换装条件，避免把必须换装的新阶段当成日常过渡。
-  const EXTRA_SELECTION_RULES_V2 = EXTRA_SELECTION_RULES.replace(EXTRA_SELECTION_ORIGINAL_TIMING,
-    '先同步前文（含开场白、角色与剧情设定及前文已明确的衣柜内外衣物、鞋袜和配饰）的当前穿着与穿脱变化。wearing 为空只代表当前仍穿着开场白、设定或前文已明确的衣柜外服饰，或暂无须衣柜接管的穿着，严禁以「交代初始穿着」或「wearing 为空」为由主动为其选一套衣服。只有用户明确要求换装、试穿或穿脱，正文明确已经发生穿脱或换装，现有衣物因湿透、弄脏或破损无法继续穿着，或剧情明确进入必须换装的新阶段且原穿着无法沿用时，才按所选提示词处理。没有这些依据的正常剧情推进、同场景走动、做饭、短时间经过、看衣柜、比较衣服、讨论、回忆或尚未实施的计划，一律沿用现有穿着（不要改动 wearing，无备选时返回 {"wearers":[]}）。');
+const EXTRA_SELECTION_RULES_V2 = EXTRA_SELECTION_RULES.replace(EXTRA_SELECTION_ORIGINAL_TIMING,
+    '先同步前文（含开场白、角色与剧情设定及前文已明确的衣柜内外衣物、鞋袜和配饰）的当前穿着与穿脱变化。wearing 为空只代表当前仍穿着开场白、设定或前文已明确的衣柜外服饰，或暂无须衣柜接管的穿着，严禁以「交代初始穿着」或「wearing 为空」为由主动为其选一套衣服。只有用户明确要求换装、试穿或穿脱，正文明确发生穿脱或已交代换好，前文角色已动身前往卧室/浴室等处去换衣洗浴且本轮推进剧情进入后续状态，现有衣物因湿透、弄脏或破损无法继续穿着，或剧情明确进入原穿着不再适用的新时间段/新场合时，才按所选提示词处理。没有这些依据的同场景剧情推进、室内走动、做饭、短时间经过、看衣柜、比较衣服、回忆或尚未动身的远期计划，一律沿用现有穿着（不要改动 wearing，无备选时返回 {"wearers":[]}）。');
   const EXTRA_SELECTION_MULTILINE_NAME = /[\r\n]/u;
+  const EXTRA_SELECTION_CHAR_MACRO = /\{\{\s*char\s*\}\}/giu;
+  const EXTRA_SELECTION_ROLE_LABEL = /^(?:我|您|自己|当前角色|角色|char)$/u;
+  const EXTRA_SELECTION_NAME_FIELD = /^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?:(?:角色)?(?:姓名|名字|本名|真名)|(?:full |real )?name)(?:\*\*)?[ \t]*:[ \t]*([^\r\n,;。|]+)/gmu;
   const EXTRA_SELECTION_OPTION_LIMIT = 3;
   const EXTRA_SELECTION_FAILED = '额外选装未返回有效结果';
   const EXTRA_SELECTION_RATINGS = new Map([['R15', 'R-15'], ['R18', 'R-18']]);
@@ -18561,7 +18776,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     for (const { start, end } of storyTags) {
       if (!start || !end) continue;
       // 同一轮共用标签匹配器，避免每读一楼就重新编译，并按字面匹配用户输入的标点。
-      filters.push({ tokens: new RegExp(`(${RegExp.escape(start)})|${RegExp.escape(end)}`, 'g'), symmetric: start === end });
+      filters.push({ tokens: new RegExp(`(${escapeMainChatRegExpLiteral(start)})|${escapeMainChatRegExpLiteral(end)}`, 'g'), symmetric: start === end });
     }
     const story = [{ role: 'user', content: filterSelectionStory(input.text, filters) }];
     for (let index = input.index - 1; index >= 0 && depth > 0; index--) {
@@ -18574,6 +18789,72 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       if (content) story.push({ role: row.is_user ? 'user' : 'assistant', content });
     }
     return story.reverse();
+  }
+
+  /**
+   * 从活动角色卡读取设定，卡片显示名只在本地用于核对回包。
+   * @param {object} context 酒馆当前聊天。
+   * @returns {{cardTitle: string, description: string}} 用于核对的卡名和可发给模型的描述，群聊没有单张卡片描述。
+   */
+  function readSelectionCharacterProfile(context) {
+    const { groupId, characterId, characters, name2, name2_description: hostDescription } = context;
+    if (groupId) return { cardTitle: name2 || '', description: '' };
+
+    let card;
+    try {
+      card = getCharData('current');
+    } catch {
+      // 角色卡读不到时，仍可借助宿主已加载的数据和剧情继续本轮选衣。
+    }
+    const loaded = characters?.[characterId];
+    const description = [card?.description, card?.data?.description, loaded?.description, loaded?.data?.description, hostDescription]
+      .find(value => typeof value === 'string' && value.trim());
+    const cardTitle = [card?.name, card?.data?.name, loaded?.name, loaded?.data?.name, name2]
+      .find(value => typeof value === 'string' && value.trim());
+    return { cardTitle: cardTitle?.trim() ?? '', description: description?.trim() ?? '' };
+  }
+
+  /**
+   * 为候选筛选和回包共用角色依据；卡片标题需要额外的具名换装句或姓名字段。
+   * @param {object} context 酒馆当前聊天。
+   * @param {{content: string}[]} story 经过楼层过滤的选衣前文。
+   * @param {object[]} cast 玩家、活动卡片和已有穿戴记录。
+   * @returns {{description: string, unverifiedCardName: string, hasCharacterName: (name: string) => boolean}} 角色设定和本轮姓名校验依据。
+   */
+  function readSelectionCharacterEvidence(context, story, cast) {
+    const cardWearer = cast[1];
+    const { cardTitle, description } = readSelectionCharacterProfile(context);
+    const cardName = normalizeMainChatName(cardTitle || cardWearer.wearer);
+    const storyText = normalizeMainChatName(story.map(({ content }) => content).join('\n').replace(EXTRA_SELECTION_CHAR_MACRO, ''));
+    const descriptionText = normalizeMainChatName(description.replace(EXTRA_SELECTION_CHAR_MACRO, ''));
+    const confirmedNames = new Set();
+    for (const person of cast) {
+      // 活动卡片的空占位是为了让模板有名字，不能当作一条确认过的穿戴记录。
+      if (person.role === 'char' && (person !== cardWearer || person.entries.length)) {
+        confirmedNames.add(normalizeMainChatName(person.wearer));
+      }
+    }
+
+    let confirmedCardName = false;
+    for (const [, field] of descriptionText.matchAll(EXTRA_SELECTION_NAME_FIELD)) {
+      if (field.trim().replace(/^\*\*|\*\*$/gu, '').replace(/^[「『“"]|[」』”"]$/gu, '').trim() === cardName) {
+        confirmedCardName = true;
+        break;
+      }
+    }
+    if (!confirmedCardName && storyText.includes(cardName)) {
+      const cardContext = { name1: context.name1, name2: cardTitle || cardWearer.wearer };
+      confirmedCardName = story.some(({ content }) => readMainChatTargets(content, cardContext).some(({ role }) => role === 'char'));
+    }
+
+    /**
+     * 检查模型是否给出了可落档的名字。代词即使出现在正文里，也无法标记某个具体人物。
+     * @param {string} name 人名比较键。
+     * @returns {boolean} 已有该人物的独立姓名依据。
+     */
+    const hasCharacterName = name => !MAIN_CHAT_UNRESOLVED_PRONOUN.test(name) && !EXTRA_SELECTION_ROLE_LABEL.test(name)
+      && (confirmedNames.has(name) || storyText.includes(name) || descriptionText.includes(name));
+    return { description, unverifiedCardName: confirmedCardName ? '' : cardName, hasCharacterName };
   }
 
   /** @param {object} context 活动聊天。 @returns {Set<string>} 适用于当前对话的世界书名称。 */
@@ -18666,10 +18947,12 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
    * @param {Map<string, object>} previous 本轮起点的已确认穿戴。
    * @param {string} player 酒馆当前玩家姓名。
    * @param {Map<string, Set<string>>} charBindings 需要核对角色姓名的库存卡片。
+   * @param {string} unverifiedCardName 缺少明确人物依据的卡名比较键，空串表示无需拦截。
+   * @param {(name: string) => boolean} hasCharacterName 判断剧情、设定或确认过的穿戴中有没有这个姓名。
    * @returns {{groups: object[], updates: ChatWearUpdate[], summary: string[]}} 本轮发送分组、待确认存档和选装日志摘要。
    */
-  function readExtraSelection(reply, candidates, previous, player, charBindings) {
-    const data = parseWardrobeAiJSON(reply, { extractObject: true });
+  function readExtraSelection(reply, candidates, previous, player, charBindings, unverifiedCardName, hasCharacterName) {
+    const data = parseWardrobeAiJSON(reply, { allowSurroundingText: true });
     if (!isSettingsRecord(data) || !Array.isArray(data.wearers) || Object.keys(data).length !== 1) {
       throw wardrobeAiError('INVALID', '选衣结果应为仅包含 wearers 数组的对象。', '校验选衣结果');
     }
@@ -18690,6 +18973,13 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const name = normalizeMainChatName(row.name);
       if (role === 'user' && name !== playerName) {
         throw wardrobeAiError('INVALID', '选衣结果中的玩家姓名与当前玩家不符。', '校验选衣结果');
+      }
+      // 先跳过身份未确认的人。该条碰巧用了其他人的绑定服饰时，也不影响同轮有效结果。
+      if (role === 'char' && (name === unverifiedCardName || !hasCharacterName(name))) {
+        if (Object.hasOwn(row, 'wearing') || Object.hasOwn(row, 'options')) {
+          summary.push(name === unverifiedCardName ? '已跳过没有剧情姓名依据的角色卡穿戴结果' : '已跳过身份未确认的剧情人物穿戴结果');
+        }
+        continue;
       }
       const key = chatWearKey(role, row.name);
       if (seen.has(key)) throw wardrobeAiError('INVALID', '选衣结果重复列出了同一人物。', '校验选衣结果');
@@ -18738,7 +19028,6 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           }
           entries = effective;
           changed = true;
-          updates.push({ role, wearer, entries, replace: true });
         }
       }
       let options;
@@ -18748,6 +19037,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           .filter(id => !wearing.has(id)).map(id => candidates[role].get(id));
       }
       if (changed || options?.length) {
+        if (changed) updates.push({ role, wearer, entries, replace: true });
         const wear = changed ? (entries.length ? '穿戴「' + entries.map(item => item.title).join('」「') + '」' : '清空已记录穿戴')
           : '沿用当前穿戴';
         const trial = options?.length ? '，试选「' + options.map(item => item.title).join('」「') + '」' : '';
@@ -18775,28 +19065,26 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const candidates = selectionCandidates(context, send.wardrobeScope);
       const story = readSelectionStory(context.chat, turn.input, send.historyDepth, storyTags);
       const cast = [...previous.values()];
-      const visibleNames = new Set(cast.filter(({ role }) => role === 'char').map(({ wearer }) => normalizeMainChatName(wearer)));
-      const namedInStory = normalizeMainChatName(story.map(({ content }) => content).join('\n'));
+      const cardWearer = cast[1];
+      const displayName = normalizeMainChatName(cardWearer.wearer);
+      const { description, unverifiedCardName, hasCharacterName } = readSelectionCharacterEvidence(context, story, cast);
       const namePresence = new Map();
       const charBindings = new Map();
       for (const [id, item] of candidates.char) {
         if (!item.wbEnabled || !item.boundChars.length) continue;
         const names = new Set(item.boundChars.map(normalizeMainChatName));
-        // 同一个绑定姓名可能出现在许多卡片上。只查一次当前人物及剧情，避免重复扫描前文。
+        // 同一个绑定姓名可能出现在许多卡片上。缓存剧情和设定的查询结果，避免重复扫描。
         let relevant = false;
         for (const name of names) {
-          if (!namePresence.has(name)) namePresence.set(name, visibleNames.has(name) || namedInStory.includes(name));
+          if (!namePresence.has(name)) namePresence.set(name, name === displayName || hasCharacterName(name));
           if (namePresence.get(name)) relevant = true;
         }
         if (relevant) charBindings.set(id, names);
         else candidates.char.delete(id);
       }
       if (candidates.user.size || candidates.char.size || cast.some(({ entries }) => entries.length)) {
-        const before = [], after = [];
-        for (const { role, content, position, enabled } of send.jailbreakPrompts) {
-          if (enabled) (position === 'before_selection' ? before : after).push({ role, content });
-        }
-        const wearers = cast.map(({ role, wearer, entries }) => ({
+        // 当前角色卡的空记录只供本地模板使用。它不提供穿戴资料，也不能预设剧情中的换装者。
+        const wearers = cast.filter(person => person !== cardWearer || person.entries.length).map(({ role, wearer, entries }) => ({
           role, name: wearer, wearing: entries.map(entry => selectionClothingText(entry, ITEMS_BY_ID.get(entry.itemId))),
         }));
         const pool = Object.fromEntries(CHAT_WEAR_ROLES.map(role => [role, Array.from(candidates[role].values(), item => ({
@@ -18806,23 +19094,31 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
         // 复用点名解析器列出本轮具名换装者，模型仍从完整剧情判断每人的衣着。
         const requestedNames = new Set();
         for (const { role, wearer } of readMainChatTargets(story.at(-1).content, context)) {
-          const name = wearer ?? (role === 'user' ? cast[0].wearer : role === 'char' ? cast[1].wearer : undefined);
+          const name = wearer ?? (role === 'user' ? cast[0].wearer : role === 'char' ? cardWearer.wearer : undefined);
           if (name) requestedNames.add(name);
         }
         // 本轮使用开始选衣时已保存的提示词，其他编号的内容留在本地。
         const selectionPrompt = send.selectionPrompts.find(({ id }) => id === send.activeSelectionPromptId);
         const rules = selectionPrompt.id === SELECTION_PROMPT_2_ID ? EXTRA_SELECTION_RULES_V2 : EXTRA_SELECTION_RULES;
+        // 酒馆代发时会展开宏。只改选衣请求的副本，避免把指代直接变成角色卡标题。
+        const selectionStory = story.map(({ role, content }) => ({ role, content: content.replace(EXTRA_SELECTION_CHAR_MACRO, '当前角色') }));
+        const characterDescription = description.replace(EXTRA_SELECTION_CHAR_MACRO, '当前角色');
+        const before = [], after = [];
+        for (const { role, content, position, enabled } of send.jailbreakPrompts) {
+          if (enabled) (position === 'before_selection' ? before : after).push({ role, content: content.replace(EXTRA_SELECTION_CHAR_MACRO, '当前角色') });
+        }
         const messages = [{ role: 'system', content: rules }, ...before,
-          { role: 'system', content: selectionPrompt.text }, ...after,
-          { role: 'user', content: JSON.stringify({ wearers, candidates: pool, requestedNames: [...requestedNames], story }) }];
+          { role: 'system', content: selectionPrompt.text.replace(EXTRA_SELECTION_CHAR_MACRO, '当前角色') }, ...after,
+          { role: 'user', content: JSON.stringify({ characterDescription, wearers, candidates: pool, requestedNames: [...requestedNames], story: selectionStory }) }];
         const start = P.performance.now();
         recordWardrobeLog('req', `${cast[0].wearer} ${pool.user.length} 件 · 剧情人物 ${pool.char.length} 件`,
           `已发起额外选衣请求，附带 ${story.length} 条上下文（含本轮输入）。`);
-        // 剧情被包在选衣 JSON 里，另传楼层文本用于遮盖服务商单独回显的片段。
-        const result = await requestWardrobeAI('select', { messages, signal, privateTexts: story.map(({ content }) => content) });
+        // 模型可能单独回显描述或楼层，交给现有脱敏逻辑处理 JSON 里的文本字段。
+        const privateTexts = [characterDescription, ...selectionStory.map(({ content }) => content)];
+        const result = await requestWardrobeAI('select', { messages, signal, privateTexts });
         diagnostic = result.diagnostic;
         if (!signal.aborted) {
-          decision = readExtraSelection(result.text, candidates, previous, cast[0].wearer, charBindings);
+          decision = readExtraSelection(result.text, candidates, previous, cast[0].wearer, charBindings, unverifiedCardName, hasCharacterName);
           recordWardrobeAIOutcome('额外选衣', diagnostic);
           recordWardrobeLog('pick', `耗时 ${Math.round(P.performance.now() - start)} ms`,
             decision.summary.length ? decision.summary.join('；') + '。' : '沿用当前穿戴。');
@@ -18941,7 +19237,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
     }
     titles.sort((left, right) => right.length - left.length);
     // 每轮只编译实际出现的标题。引号整体优先，避免在未知引文内匹配较短衣名。
-    const pattern = new RegExp([MAIN_CHAT_QUOTE.source, ...titles.map(RegExp.escape)].join('|'), 'gu');
+    const pattern = new RegExp([MAIN_CHAT_QUOTE.source, ...titles.map(escapeMainChatRegExpLiteral)].join('|'), 'gu');
     const spans = [];
     let shadow = '';
     let cursor = 0;
@@ -19306,9 +19602,10 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
           next?.sentence === sentence && /[？?]/u.test(next.delimiter) && !next.spans.length
             ? shadow.slice(next.start, next.end).trim()
             : '';
+        // 小句切分保留标点前的空白，省略问号时仍以句尾语气词判断问句。
         const question =
           /[？?]/u.test(clause.delimiter) ||
-          /(?:吗|么|好不好|行不行)s*$/u.test(tail) ||
+          /(?:吗|么|好不好|行不行)\s*$/u.test(tail) ||
           /^(?:可以|好|行|怎么样|试试|试一下)/u.test(followup);
         const intent = PINNED_INTERROGATIVE.test(head)
           ? 'uncertain'
@@ -20198,7 +20495,7 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       }
       recordWardrobeLog((matched > count || [...issues.keys()].some(code => code !== 'TITLE_AMBIGUOUS')
         || issues.has('TITLE_AMBIGUOUS') && !alternatives) ? 'warning' : 'pinned',
-        matched ? '命中 ' + matched + ' 件' : '指定选装未命中', reasons.join(''));
+        matched ? '命中 ' + matched + ' 件' : '正文选装未命中', reasons.join(''));
     }
     if (!choice) return;
     const { people = 0, cards = 0 } = patch?.choiceSent ?? {};
