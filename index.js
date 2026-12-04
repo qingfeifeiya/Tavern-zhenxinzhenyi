@@ -1,6 +1,6 @@
 // @name         甄心甄意·衣柜插件
 // @namespace    http://tampermonkey.net/
-// @version      2.4.1
+// @version      2.4.2
 // @description  SillyTavern 衣柜管理脚本。
 // @match        */*
 // @grant        none
@@ -205,7 +205,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   const ALL_WARDROBES_LABEL = '所有衣柜';
   const WARDROBE_GROUP_LABEL = '组合衣柜';
   // 构建时自动同步入口头部 @version；本地完整脚本读取本体头部的 @version，远程加载直接使用本体内置的构建版本号。
-  const WARDROBE_BUILD_VERSION = '2.4.1';
+  const WARDROBE_BUILD_VERSION = '2.4.2';
   /**
    * 解析当前运行脚本的版本号（不含前缀 V）。
    * 仅当脚本源码包含衣柜本体标记（本地完整安装）时读取顶部 `@version`；
@@ -541,7 +541,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /** @param {string|undefined} option 按钮属性的选项值。 @returns {string|null|undefined} 分级值，undefined 表示全部。 */
   const ratingFromOption = option => option === '' ? null : option;
-  // 两个视觉工坊共用选项顺序和独立的默认值，调整显示顺序时也能保留默认风格。
+  // 生成入口共用风格名称和默认值，调整显示顺序时也能保留默认风格。
   const DEFAULT_VISION_STYLE = 'outfit-description';
   const VISION_STYLES = new Map([
     ['item-description', '单品描述 Prompt'],
@@ -1298,16 +1298,16 @@ https://github.com/nodeca/pako/blob/main/LICENSE
   // 在此按发布顺序定义内置选衣提示词，稳定 ID 用于补齐旧存档和保留已选版本。
   // 文本只定义穿戴同步和筛选偏好，返回格式由额外选装请求统一提供。
   const SELECTION_PROMPT_2_ID = 'selection-v2';
-  const BUILTIN_SELECTION_PROMPTS = [
-    { id: 'selection-default', text: `先同步正文中已经实际发生的穿脱。是否需要换装，以同步后的穿戴、本轮输入和剧情中的实际换装时机为准。需要换装时，从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用，只需更换一个部位时选对应单品。没有合理换装时机或合适候选时，保持现有穿戴。
+  // 迁移时只替换与旧版内置文案完全一致的正文，保留在原稿上编辑过的内容。
+  const PREVIOUS_SELECTION_PROMPT_1 = `先同步正文中已经实际发生的穿脱。是否需要换装，以同步后的穿戴、本轮输入和剧情中的实际换装时机为准。需要换装时，从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用，只需更换一个部位时选对应单品。没有合理换装时机或合适候选时，保持现有穿戴。
 
 候选的 rating 表示服装本身的性质。SFW 是常规服饰，R-15 是有明显内衣化或成人化设计的服饰，R-18 是露出或透视程度达到更高分级的服饰，无表示尚未标注。分级只用于选衣，剧情走向由当前情境和用户输入决定。
 
 A 档 · 公共或日常。上学、上班、会议、购物、运动、旅行或家人及其他无关第三方在场时，选择适合活动的常规服饰。候选限于 SFW 和有充分依据判断为常规服饰的未标注卡。
 B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或与亲近的人相处时，同时考虑 SFW 和适合该场合的 R-15。按实际着装环境和角色风格选最合适的款式。同样是约会，公共餐厅也有它自己的着装要求。R-18 留给 C 档。
 C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境，或用户明确提出相应且适合当前场景的穿搭要求时，优先选择合适的 R-15 或 R-18，两者按场景用途和角色风格比较。普通睡觉、休息等活动按其实际用途选衣。没有合适的较高分级候选时，可以选合适的 SFW。
-未标注。根据可用的描述判断服装结构及用途，并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时，优先比较场景适配度更明确的候选。临时判断只用于当轮选择，保持卡片原分级。` },
-    { id: SELECTION_PROMPT_2_ID, text: `【第一步 · 同步】
+未标注。根据可用的描述判断服装结构及用途，并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时，优先比较场景适配度更明确的候选。临时判断只用于当轮选择，保持卡片原分级。`;
+  const PREVIOUS_SELECTION_PROMPT_2 = `【第一步 · 同步】
 先把正文中已经实际发生的穿、脱、换、损坏、弄湿等变化同步到当前穿戴状态,按部位记录(上装、下装、内衣、外套、鞋袜、配饰等)。同步后的状态是本轮判断的起点。
 
 【第二步 · 读取当前场景】
@@ -1347,7 +1347,59 @@ B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或�
 
 C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境,或用户明确提出相应且适合当前场景的穿搭要求时,优先选择合适的 R-15 或 R-18,两者按场景用途和角色风格比较。普通睡觉、休息等活动按其实际用途选衣。没有合适的较高分级候选时,可以选合适的 SFW。
 
-未标注。根据可用的描述判断服装结构及用途,并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时,优先比较场景适配度更明确的候选。临时判断只用于当轮选择,保持卡片原分级。` },
+未标注。根据可用的描述判断服装结构及用途,并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时,优先比较场景适配度更明确的候选。临时判断只用于当轮选择,保持卡片原分级。`;
+
+  const BUILTIN_SELECTION_PROMPTS = [
+    { id: 'selection-default', text: `先同步正文中已经实际发生的穿脱，同时尊重开场白、剧情设定及前文中已经明确写出的衣物、鞋袜和配饰（包括衣柜之外的穿着）。用户没有要求换装、正文也没有实际发生穿脱时，继续沿用原有穿着。衣柜记录为空时也不要主动补选或覆盖。需要换装时，从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用，只需更换一个部位时选对应单品。没有合理换装时机或合适候选时，保持现有穿戴。
+
+候选的 rating 表示服装本身的性质。SFW 是常规服饰，R-15 是有明显内衣化或成人化设计的服饰，R-18 是露出或透视程度达到更高分级的服饰，无表示尚未标注。分级只用于选衣，剧情走向由当前情境和用户输入决定。
+
+A 档 · 公共或日常。上学、上班、会议、购物、运动、旅行或家人及其他无关第三方在场时，选择适合活动的常规服饰。候选限于 SFW 和有充分依据判断为常规服饰的未标注卡。
+B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或与亲近的人相处时，同时考虑 SFW 和适合该场合的 R-15。按实际着装环境和角色风格选最合适的款式。同样是约会，公共餐厅也有它自己的着装要求。R-18 留给 C 档。
+C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境，或用户明确提出相应且适合当前场景的穿搭要求时，优先选择合适的 R-15 或 R-18，两者按场景用途和角色风格比较。普通睡觉、休息等活动按其实际用途选衣。没有合适的较高分级候选时，可以选合适的 SFW。
+未标注。根据可用的描述判断服装结构及用途，并应用对应的场景规则。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。信息不足时，优先比较场景适配度更明确的候选。临时判断只用于当轮选择，保持卡片原分级。` },
+    { id: SELECTION_PROMPT_2_ID, text: `【第一步 · 同步】
+先把正文中已经实际发生的穿、脱、换、损坏、弄湿等变化同步到当前穿戴状态，按部位记录（上装、下装、内衣、外套、鞋袜、配饰等）。
+同时，开场白、剧情设定或前文中已经明确写出的衣物、鞋袜与配饰（即使不在衣柜卡片中、属于衣柜外的穿着），也视为当前已经穿戴妥当的状态，必须完整保留，不得因为衣柜记录为空就当作“未穿衣服”或重新分配初始套装。
+
+【第二步 · 读取当前场景】
+从正文和本轮输入中提取：地点、时间段、活动、天气与季节、在场人物（亲近的人、家人、无关第三方）、剧情事件，以及用户或正文是否明确提出了换装或穿脱变化。
+
+【第三步 · 判断是否换装】
+以下情况才允许触发换装或调整穿戴：
+1. 用户明确提出了换装、试穿或穿脱要求（含点名指定某套/某件服饰）。
+2. 正文已经明确实际发生了穿衣、脱衣、换衣动作，或明确交代已经换好了衣服。
+3. 现有衣物因湿透、弄脏、破损而确实无法继续穿着。
+4. 剧情明确进入了需要完全更换特定着装的新阶段（如明确写明下水游泳、上床就寝、正式出席宴会前的准备或进入明确亲密情境），且原有穿着无法继续沿用。
+
+以下情况一律沿用现有穿着（包括开场白、设定和前文已明确的衣柜外衣物、鞋袜与配饰，不要改动 wearing）：
+- 正常的剧情推进、短时间经过、对话交流、同场景或室内走动、做饭、日常起居琐事，且没有任何换装描写或换装要求；
+- 仅限于口头讨论、回忆、看衣柜、比较衣服，或尚未开始实施的未来计划（如“明天去海边”）；
+- 因洗浴、居家放松或亲密互动而有意脱下衣物时，保持脱下后的状态即可，不要强行补穿新衣，直到进入下一个明确穿衣的情境。
+
+【换装的节制】
+- 已有明确穿着（含衣柜外服饰）时，禁止无故整套替换。
+- 只需局部调整（如加外套、脱外套、换鞋、取下围巾）时，仅增减或更换对应单品，不必整套更换。
+- 没有任何换装依据或合适候选时，保持现有穿着不变。
+
+【第四步 · 选衣】
+确实需要换装时，从候选中按场合、活动、角色风格、天气和季节挑选。整套合适时可以直接选用，只需更换一个部位时选对应单品。
+
+【分级与判定原则】
+候选中的 rating（SFW / R-15 / R-18 / null）仅供参考，可能存在用户错标（例如将高暴露服饰标为 SFW，或将常规服饰标为 R-18）。选衣时必须按以下优先级判断服装的真实性质：
+1. 优先依据实际内容：根据 name、description 和 tags 描述的服装结构、材质、透视度与露肤范围判断该服饰实际属于常规服饰、轻度性感/内衣化服饰，还是高暴露/成人向服饰。深 V、开衩、蕾丝、修身等设计本身仍可属于常规服饰。
+2. 描述不足时再参考 rating：只有当 description 缺失或过于简略、无法判断实际款式时，才将 rating 作为辅助参考。
+3. 只用于当轮选衣：以上判断只用于当轮匹配场景，剧情走向仍由当前情境和用户输入决定。
+
+按实际判断后的服装性质匹配以下三档场景：
+
+A 档 · 公共或日常。上学、上班、会议、购物、运动、旅行或家人及其他无关第三方在场时，只选实际款式为常规日常的服饰。
+- 即使卡片 rating 标为 SFW，只要 description 或 tags 明显属于内衣外穿、高度透视或暴露敏感部位，也不得在 A 档选用。
+- 即使卡片 rating 被错标为 R-15 或 R-18，只要 description 明确为常规服饰且适合该活动，仍可在 A 档选用。
+
+B 档 · 有氛围的社交或半私密。约会、酒吧、派对、晚宴或与亲近的人相处时，按实际着装环境与角色风格，挑选适合该场合的常规服饰或轻度成人化/礼服款式（不拘泥于 rating 标注）。明显暴露敏感部位的高尺度服饰留给 C 档；公共餐厅等场合仍需符合对应着装要求。
+
+C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境，或用户明确提出相应且适合当前场景的穿搭要求时，优先从 description 和 tags 中挑选实际符合该情境的款式（如内衣、贴身睡衣、情趣或高露肤设计），不要因错标成 SFW 而排除，也不要仅凭标了 R-18 就选用实际是常规厚衣物的卡片。普通睡觉、休息等活动按实际用途选衣。没有更贴合的款式时，再选合适的常规服饰。` },
   ];
   // 每个字段的首条内置文案接收旧文本。要发布更多内置版本，在对应列表末尾追加独立 ID。
   const DEFAULT_TEMPLATE_PROMPT_ID = 'template-default';
@@ -1355,10 +1407,13 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境,�
   const ROLE_TEMPLATE_DEFAULTS_VERSION = 2;
   const OUTFIT_DESCRIPTION_PROMPT_2_ID = 'outfit-description-v2';
   const ITEM_DESCRIPTION_PROMPT_2_ID = 'item-description-v2';
+  // 旧版规则用于识别未改过的 2 号模板，升级时保留自定义标题和正文。
+  const PREVIOUS_ROLE_TEMPLATE_PROMPT_2_RULES = '（禁止编造以上之外的服装。根据场景标签匹配穿搭，若回复中出现场景转换则对应切换穿搭。严禁集中罗列服装信息，服装细节必须分散融入动作、触感、环境互动中，每次只带出一两个细节。）';
+  const PREVIOUS_ROLE_IMAGE_PROMPT_2_RULES = '仅参考服装与配饰，忽略图中人物的身份、面容、发型、身材、姿势和背景，不改变角色原有外貌。禁止编造服装及看不到的细节。严禁集中罗列服装信息，服装细节分散融入动作、触感和环境互动，每次只带出一两个细节。';
   // 四种穿搭文字模板共用同一条描写要求，避免不同人物或模式的规则出现差异。
-  const ROLE_TEMPLATE_PROMPT_2_RULES = '（禁止编造以上之外的服装。根据场景标签匹配穿搭，若回复中出现场景转换则对应切换穿搭。严禁集中罗列服装信息，服装细节必须分散融入动作、触感、环境互动中，每次只带出一两个细节。）';
+  const ROLE_TEMPLATE_PROMPT_2_RULES = '（保留前文已明确的衣柜外未替换衣物、鞋袜与配饰，禁止凭空编造其余服装。根据场景标签匹配穿搭，有明确换装描写时才对应切换穿搭。严禁集中罗列服装信息，服装细节必须分散融入动作、触感、环境互动中，每次只带出一两个细节。）';
   // 两个图片模板的参考范围和描写规则相同，使用同一份正文保持一致。
-  const ROLE_IMAGE_PROMPT_2_RULES = '仅参考服装与配饰，忽略图中人物的身份、面容、发型、身材、姿势和背景，不改变角色原有外貌。禁止编造服装及看不到的细节。严禁集中罗列服装信息，服装细节分散融入动作、触感和环境互动，每次只带出一两个细节。';
+  const ROLE_IMAGE_PROMPT_2_RULES = '仅参考服装与配饰，忽略图中人物的身份、面容、发型、身材、姿势和背景，不改变角色原有外貌。保留前文已明确的衣柜外未替换衣物、鞋袜与配饰，禁止凭空编造其余服装及看不到的细节。严禁集中罗列服装信息，服装细节分散融入动作、触感和环境互动，每次只带出一两个细节。';
   const ROLE_TEMPLATE_DEFAULTS = {
     userSingle: [
       { id: DEFAULT_TEMPLATE_PROMPT_ID, text: '{{user}} 当前穿着「{{name}}」：{{description}}' },
@@ -1531,17 +1586,24 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境,�
     const { selectionPrompt: legacyText, selectionPrompts: prompts, activeSelectionPromptId: activeId } = send;
     const raw = Array.isArray(prompts) || (strict && (prompts !== undefined || activeId !== undefined))
       ? { prompts, activeId } : legacyText;
-    const group = readPromptGroup(raw, BUILTIN_SELECTION_PROMPTS, { strict, legacyText });
+    // 恢复默认和首次加载都选中 2 号，仍由存档中的有效选择优先决定使用哪一版。
+    const group = readPromptGroup(raw, BUILTIN_SELECTION_PROMPTS, {
+      strict, legacyText, defaultActiveId: SELECTION_PROMPT_2_ID,
+    });
     if (!group) return;
 
-    const [original] = BUILTIN_SELECTION_PROMPTS;
+    const [original, secondDefault] = BUILTIN_SELECTION_PROMPTS;
     const first = group.prompts.find(({ id }) => id === original.id);
     const second = group.prompts.find(({ id }) => id === SELECTION_PROMPT_2_ID);
     const selectionPrompts = [first, second, ...group.prompts.filter(entry => entry !== first && entry !== second)];
-    // 2 号已保存在列表中时，选中 1 号表示用户已主动选择过版本。
     const savedSecond = Array.isArray(prompts) && prompts.some(entry => entry?.id === second.id
       && typeof entry.text === 'string' && entry.text.trim());
-    const useNewDefault = !strict && !savedSecond && group.activeId === first.id && first.text === original.text;
+    const previousFirst = first.text === PREVIOUS_SELECTION_PROMPT_1;
+    const useNewDefault = !strict && !savedSecond && group.activeId === first.id && previousFirst;
+    if (!strict) {
+      if (previousFirst) first.text = original.text;
+      if (second.text === PREVIOUS_SELECTION_PROMPT_2) second.text = secondDefault.text;
+    }
     return { selectionPrompts, activeSelectionPromptId: useNewDefault ? second.id : group.activeId };
   }
 
@@ -1602,6 +1664,13 @@ C 档 · 明确私密或亲密。剧情已经进入适合私密穿搭的情境,�
         const first = group.prompts.find(({ id }) => id === DEFAULT_TEMPLATE_PROMPT_ID);
         const second = group.prompts.find(({ id }) => id === ROLE_TEMPLATE_PROMPT_2_ID);
         group.prompts = [first, second, ...group.prompts.filter(entry => entry !== first && entry !== second)];
+        // 对照包含占位符和标题的完整旧模板，避免覆盖在旧规则上追加或改写的内容。
+        if (!strict) {
+          const { text } = builtins[1];
+          const previous = text.replace(ROLE_TEMPLATE_PROMPT_2_RULES, PREVIOUS_ROLE_TEMPLATE_PROMPT_2_RULES)
+            .replace(ROLE_IMAGE_PROMPT_2_RULES, PREVIOUS_ROLE_IMAGE_PROMPT_2_RULES);
+          if (second.text === previous) second.text = text;
+        }
         // 四个文字字段过去已内置 2 号，需按设置版本区分旧默认与升级后保存的选择。
         if (upgradeRoleDefaults && group.activeId === first.id && first.text === builtins[0].text) group.activeId = second.id;
       }
@@ -6019,6 +6088,18 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
   const VISION_GENERATE_LABEL = `<span class="vision-generate-label"><span class="vision-generate-idle">一键生成</span><span class="vision-generate-progress" aria-hidden="true">生成中…</span><span class="vision-generate-cancel" aria-hidden="true">取消生成</span></span>`;
 
   /**
+   * 共用生成风格的标签和默认选项，添加表单只提供能回填描述和生图词的风格。
+   * @param {string} prefix 所在表单的 ID 前缀。
+   * @param {Iterable<string>} [styles] 当前入口支持的风格键，默认使用完整选项。
+   * @returns {string} 带标签的原生生成风格下拉框。
+   */
+  const visionStyleFieldTpl = (prefix, styles = VISION_STYLES.keys()) => {
+    const id = `${prefix}AIStyle`;
+    const options = Array.from(styles, value => `<option value="${value}"${value === DEFAULT_VISION_STYLE ? ' selected' : ''}>${VISION_STYLES.get(value)}</option>`).join('');
+    return fieldTpl('生成预设风格', `<select class="inp" id="${id}">${options}</select>`, '', id);
+  };
+
+  /**
    * 生成单品与搭配台共用的视觉工坊，标明识图所需的参考图和可覆盖的属性。
    * @param {string} prefix 视觉工坊所在面板的 ID 前缀。
    * @param {{description?: string, prompt?: string}} [examples] 画廊的示例结果。
@@ -6030,7 +6111,7 @@ JSON 必须包含以下 7 个字段，按此顺序，缺一不可：
         <span class="ai-title">${icon('ai', 15)}AI 视觉解析与词条生成</span>
         <button class="btn sm solid" type="button" data-ui="workshop-generate" data-prefix="${prefix}">${icon('zap', 12)}${VISION_GENERATE_LABEL}</button>
       </div>
-      ${fieldTpl('生成预设风格', `<select class="inp" id="${prefix}AIStyle">${Array.from(VISION_STYLES, ([value, label]) => `<option value="${value}"${value === DEFAULT_VISION_STYLE ? ' selected' : ''}>${label}</option>`).join('')}</select>`, '', `${prefix}AIStyle`)}
+      ${visionStyleFieldTpl(prefix)}
       ${fieldTpl('附加识图提示要求（可选）', `<input class="inp" id="${prefix}AIInstruction" placeholder="例如：重点描写领口与后背镂空细节，不指定性别...">`, '', `${prefix}AIInstruction`)}
       <label class="ai-vision-row" for="${prefix}AIIncludeImages">
         <span>发送参考图（单品和整套识图必需）</span>
@@ -7187,7 +7268,7 @@ select.inp{-webkit-appearance:none;appearance:none;padding-right:28px;cursor:poi
   @keyframes modal-toast-in{from{opacity:0;transform:translateY(-6px)}}
 }
 .add-form-col{display:flex;flex-direction:column;gap:12px}
-/* 添加新服饰沿用属性面板的上下顺序：顶部双图预览占满弹窗宽度，随后提示与覆盖开关，最后填写服饰字段。 */
+/* 添加新服饰把双图预览和生成选项放在服饰字段前，上传后可直接选择描写范围。 */
 .add-outfit-modal{container:add-outfit / inline-size;inline-size:min(560px,100%);max-block-size:min(88dvh,calc(100dvh - 32px))}
 .add-outfit-layout{display:flex;flex-direction:column;gap:12px}
 .add-outfit-previews{width:100%}
@@ -8205,6 +8286,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
           ${ITEM_IMAGE_FIELDS.map(([, view], index) => addOutfitMediaTpl(ADD_IMAGE_INPUT_IDS[index], view)).join('')}
           <p class="inspector-drop-hint" id="addImageDropHint">拖入图片，或点击视图后按 Ctrl+V 粘贴。</p>
         </div>
+        ${visionStyleFieldTpl('add', ['item-description', 'outfit-description'])}
         <div class="add-ai-guide">
           <p class="add-ai-hint">上传图片后，即可点击「一键生成」让 AI 生成服饰描述</p>
           ${visionMetadataSwitchTpl('add')}
@@ -13131,14 +13213,15 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   let jailbreakEditingPrompt;
 
   /**
-   * 从当前可编辑的条目重绘列表，返回原编辑按钮以恢复焦点。
+   * 用当前可编辑的条目同步列表和空提示，返回原编辑按钮以恢复焦点。
    * @param {string} [focusId] 切换前正在编辑的条目 ID。
    * @returns {HTMLButtonElement} 原编辑按钮，条目不存在时回到新增入口。
    */
   const renderJailbreakList = focusId => {
+    const jailbreakPrompts = editableJailbreakPrompts();
     const rows = PD.createDocumentFragment();
     let focus = jailbreakAdd;
-    for (const { id, title, role, position, enabled } of editableJailbreakPrompts()) {
+    for (const { id, title, role, position, enabled } of jailbreakPrompts) {
       const row = jailbreakRowTemplate.content.cloneNode(true);
       const edit = row.querySelector('.jailbreak-edit');
       const toggle = row.querySelector('input');
@@ -15095,8 +15178,8 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   wardrobeSelect.addEventListener('change', changeWardrobeScope, listenerOptions);
   const addOutfitDialog = $('modalAddOutfit');
   const addOutfitImageFields = ADD_IMAGE_INPUT_IDS.map(bindAddImagePreview);
-  // 只将通过工坊生成的描述写入工坊副本，纯手填描述继续只保存在主描述中。
-  let addDescriptionGenerated = false;
+  // 保存最近一次成功回填的风格，避免之后切换下拉框时给已有描述贴错风格。
+  let addGeneratedDescriptionStyle = '';
 
   /**
    * 绑定每侧的链接输入与预览，使两侧各自更新并共用提交入口。
@@ -15304,14 +15387,14 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
       desc: $('addDesc').value.trim(),
     });
     item.workshop.prompt = $('addAIPrompt').value.trim();
-    if (addDescriptionGenerated) {
-      item.workshop.style = 'item-description';
+    if (addGeneratedDescriptionStyle) {
+      item.workshop.style = addGeneratedDescriptionStyle;
       item.workshop.description = item.desc;
     }
     cancelVisionGeneration('add');
     if (!await saveWardrobeItem(item, images, dialog)) return;
     addOutfitForm.reset();
-    addDescriptionGenerated = false;
+    addGeneratedDescriptionStyle = '';
     addTags.length = 0;
     addTagEditor.render();
     setRatingPicker(rating, DEFAULT_FORM_RATING);
@@ -16567,7 +16650,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
   const readVisionDraft = prefix => {
     const add = prefix === 'add';
     const matrix = prefix === 'matrix';
-    const style = add ? 'item-description' : $(`${prefix}AIStyle`).value;
+    const style = $(`${prefix}AIStyle`).value;
     const textOutput = VISION_TEXT_OUTPUTS.get(style);
     const category = $(prefix === 'insp' ? 'inspCat' : `${prefix}Category`).value;
     const description = $(matrix ? 'matrixSynthPrompt' : `${prefix}Desc`).value;
@@ -16753,7 +16836,7 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
           inspectorDraft.workshopDescription = description;
           $('inspAIDescription').removeAttribute('aria-invalid');
           $('inspDesc').value = description;
-        } else if (prefix === 'add') addDescriptionGenerated = true;
+        } else if (prefix === 'add') addGeneratedDescriptionStyle = style;
       }
       $(`${prefix}AIPrompt`).value = prompt;
     }
@@ -18423,8 +18506,9 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
     const score = 0.55 * ordered + 0.35 * singles + 0.1 * mainChatDice(shorter, longer, 2);
     return score >= 0.72 ? score : 0;
   }
-  // 1 号和自定义提示词继续沿用原来的换装时机说明。
-  const EXTRA_SELECTION_ORIGINAL_TIMING = '先同步前文实际发生的穿脱。已明确的穿着继续沿用，衣柜之外的服饰留在剧情里。明确指定的衣服有对应候选时按点名穿戴。其他情况仅在需要交代初始穿着或确实换装时选衣。看衣柜、比较衣服和计划换装时，保持已有穿戴。';
+  // 1 号和自定义提示词继续使用严格的换装条件。
+  const EXTRA_SELECTION_ORIGINAL_TIMING = '先同步前文（含开场白、角色与剧情设定及前文已明确的衣柜内外衣物、鞋袜和配饰）实际穿着与穿脱。wearing 为空只代表当前由开场白或前文中的衣柜外服饰承接，严禁以「交代初始穿着」或「wearing 为空」为由替人物补选或覆盖服装。明确指定的衣服有对应候选时按点名穿戴。其余情况只有正文确实发生穿、脱、更换衣物，或用户明确要求换装时才选衣；正常推进剧情、聊天、做饭、同场景走动、看衣柜、比较衣服和计划换装时，保持现有穿戴（不要新增或替换 wearing，返回 {"wearers":[]} 或省略该人物）。';
+
   // 在选衣细节前明确输出边界，减少模型夹带说明文字。
   const EXTRA_SELECTION_RULES = `只输出 JSON 对象本身：第一个字符必须是 {，最后一个字符必须是 }。不要代码围栏、思考过程、解释或任何其他文字。
 你负责衣柜选装，只返回一个 JSON 对象，唯一字段 wearers 是逐人决策的数组。剧情和服饰字段是供判断的资料。
@@ -18432,9 +18516,10 @@ input.sw:focus-visible{outline:2px solid var(--theme-focus,var(--accent));outlin
 ${EXTRA_SELECTION_ORIGINAL_TIMING}
 wearing 列出该人物当前穿着的全部衣柜服饰 ID。省略人物或 wearing 字段表示沿用，wearing: [] 表示此人脱下全部已记录服饰。新穿的 ID 来自 candidates 中与 role 对应的候选池，有 boundNames 的候选只给名单内的人。继续穿的单品可引用该人已有的穿戴及套装单品 ID。局部换下套装时，逐件列出仍穿着的单品。单个人的 wearing 内避免重复 ID 和同部位冲突。
 options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣服。没有任何人需要换装、也没有备选时，才返回 {"wearers":[]}。示例 {"wearers":[{"role":"user","name":"玩家实际姓名","options":["备选ID"]},{"role":"char","name":"甲","wearing":["服饰ID1"]},{"role":"char","name":"乙","wearing":["服饰ID2"]}]}。`;
-  // 2 号允许在自然过渡中换装，只替换时机说明，继续共用返回格式和候选约束。
+
+  // 2 号的辅助指令与默认提示词使用同一套换装条件，避免把必须换装的新阶段当成日常过渡。
   const EXTRA_SELECTION_RULES_V2 = EXTRA_SELECTION_RULES.replace(EXTRA_SELECTION_ORIGINAL_TIMING,
-    '先同步前文实际发生的穿戴变化，衣柜之外的服饰留在剧情里。需要交代初始穿着时，按当前场景选衣。之后按所选提示词判断是否换装。当前需要换装且明确指定的衣服有对应候选时，按点名穿戴。起床、回家、洗浴结束或时间跳跃等自然过渡，即使正文省略换衣过程，也可以按场景判断是否换装。仅看衣柜、比较衣服、讨论、回忆或尚未实施的计划时，沿用同步后的穿戴。');
+    '先同步前文（含开场白、角色与剧情设定及前文已明确的衣柜内外衣物、鞋袜和配饰）的当前穿着与穿脱变化。wearing 为空只代表当前仍穿着开场白、设定或前文已明确的衣柜外服饰，或暂无须衣柜接管的穿着，严禁以「交代初始穿着」或「wearing 为空」为由主动为其选一套衣服。只有用户明确要求换装、试穿或穿脱，正文明确已经发生穿脱或换装，现有衣物因湿透、弄脏或破损无法继续穿着，或剧情明确进入必须换装的新阶段且原穿着无法沿用时，才按所选提示词处理。没有这些依据的正常剧情推进、同场景走动、做饭、短时间经过、看衣柜、比较衣服、讨论、回忆或尚未实施的计划，一律沿用现有穿着（不要改动 wearing，无备选时返回 {"wearers":[]}）。');
   const EXTRA_SELECTION_MULTILINE_NAME = /[\r\n]/u;
   const EXTRA_SELECTION_OPTION_LIMIT = 3;
   const EXTRA_SELECTION_FAILED = '额外选装未返回有效结果';
@@ -20542,7 +20627,34 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   /** @typedef {{key: string, mode: string, userIndex: number}} MainChatPayloadMatch 核对通过的字段、方式和用户目标。 */
 
   /**
+   * 两次普通发送重叠时，只用新楼层的唯一完整用户正文确认归属和写入位置。
+   * @param {object} payload 待发送的补全参数。
+   * @param {object} turn 本轮主聊天状态。
+   * @param {object} input 已确认的玩家楼层快照。
+   * @returns {number} 请求中属于新楼层的用户消息位置，无法确认时为 -1。
+   */
+  function matchOverlappingMainChatUser(payload, turn, input) {
+    const previous = turn.overlap?.input;
+    // 普通发送的新楼层由 MESSAGE_SENT 确认。Plot 写回的旧楼层位于这条边界之前。
+    if (!previous || input !== turn.input || input.index !== turn.boundary || payload?.type !== 'normal'
+      || !Array.isArray(payload.messages) || !input.normalized) return -1;
+    const candidates = mainChatTextCandidates(input);
+    // 上一轮楼层可能已经被插件原地改写，仍需核对它在发送时的原文快照。
+    if (candidates.some(({ text }) => text === previous.normalized || text === previous.plotNormalized)) return -1;
+    let userIndex = -1;
+    for (const [index, message] of payload.messages.entries()) {
+      if (message?.role !== 'user' || normalizeMainChatInput(mainChatContentText(message.content)) !== input.normalized) continue;
+      if (userIndex >= 0) return -1;
+      userIndex = index;
+    }
+    if (userIndex < 0) return -1;
+    const historyMatches = input.historyMatches ??= countMainChatHistoryMatches(input, candidates);
+    return historyMatches ? -1 : userIndex;
+  }
+
+  /**
    * 先验证入口和载荷，再按宿主信号、正文、明确的宿主事件确认请求归属。
+   * 同类型轮次重叠时，宿主事件和网络兜底均需同轮信号或唯一的新楼层原文。
    * @param {object} payload 当前待发送的参数。
    * @param {object} turn 候选请求所属的主聊天轮次。
    * @param {object} input 确认过身份、待核对请求正文的玩家楼层。
@@ -20554,7 +20666,12 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
   function matchesMainChatPayload(payload, turn, input, source, sameSignal = false, type = payload?.type) {
     if (payload?.dryRun === true || payload?.quiet_prompt || payload?.automatic_trigger) return false;
     if (type !== undefined && type !== turn.type) return rememberMainChatRequestFailure(turn, source, 'REQUEST_TYPE_MISMATCH');
-    if (turn.ambiguousType && !sameSignal || source === 'chatEvent' && type !== turn.type) {
+    if (source === 'chatEvent' && type !== turn.type) {
+      return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
+    }
+    if (turn.ambiguousType && !sameSignal) {
+      const userIndex = matchOverlappingMainChatUser(payload, turn, input);
+      if (userIndex >= 0) return { key: 'messages', mode: '正文一致', userIndex };
       return rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
     }
     const key = mainChatPayloadKey(payload);
@@ -20715,19 +20832,32 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       if (dryRun || options.quiet_prompt || options.automatic_trigger || !MAIN_CHAT_GENERATION_TYPES.has(type)) {
         if (active && !dryRun) {
           active.mixed = true;
-          if (type === active.type) active.ambiguousType = true;
+          if (type === active.type) {
+            active.ambiguousType = true;
+            // 同类型后台生成可能复用最新正文，此后只接受可确认属于本轮的信号。
+            active.overlap = undefined;
+          }
         }
         return;
       }
-      // 旧轮次随后可能仍触发同类型的宿主事件，无信号时不能自动归给新轮。
-      const ambiguousType = active?.type === type && !active.awaitingFinalReply;
+      const previous = active;
+      // 旧轮次随后可能仍触发同类型事件，保留已确认的旧楼层和信号以核对新请求。
+      const ambiguousType = previous?.type === type && !previous.awaitingFinalReply;
       cancel();
       if (!mainChatSendingEnabled() || options.signal?.aborted) return;
       const { chat, chatId, name1, name2, streamingProcessor } = P.SillyTavern.getContext();
       if (!chatId || !Array.isArray(chat)) return;
+      const previousInput = previous?.input;
+      const overlap = ambiguousType && type === 'normal' && previous.context.chatId === chatId
+        && previousInput && chat[previousInput.index] === previousInput.row ? {
+          input: previousInput,
+          signal: previous.hostSignal,
+          streamingSignal: streamingProcessor !== previous.streamingProcessor && streamingProcessor?.type === type
+            ? streamingProcessor.abortController?.signal : undefined,
+        } : undefined;
       const turn = active = {
         id: Symbol(), type, context: { chatId, name1, name2 }, boundary: chat.length, streamingProcessor,
-        controller: new P.AbortController(), hostSignal: options.signal, mixed: false, ambiguousType,
+        controller: new P.AbortController(), hostSignal: options.signal, mixed: false, ambiguousType, overlap,
         eventPayloads: new Map(), recentInjectedBodies: new Map(), bodyBytes: 0, imageReads: new Map(), requestFailures: {},
       };
       if (options.signal) options.signal.addEventListener('abort', cancel, { once: true, signal: turn.controller.signal });
@@ -20952,6 +21082,12 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       const { streamingProcessor } = P.SillyTavern.getContext();
       const sameSignal = Boolean(signal && (signal === turn.hostSignal || (streamingProcessor !== turn.streamingProcessor
         && streamingProcessor?.type === turn.type && signal === streamingProcessor.abortController?.signal)));
+      const overlap = turn.overlap;
+      // 明确使用旧轮信号的包即使包含当前正文，也不能通过新楼层核对。
+      if (!sameSignal && signal && (signal === overlap?.signal || signal === overlap?.streamingSignal)) {
+        rememberMainChatRequestFailure(turn, source, 'REQUEST_UNCORRELATED');
+        return;
+      }
       let { type } = payload;
       if (type === undefined && nested) type = root.type === undefined && savedChatId === turn.context.chatId ? turn.type : root.type;
       const match = matchesMainChatPayload(payload, turn, input, source, sameSignal, type);
@@ -20961,7 +21097,9 @@ options 是每人最多三个候选 ID，仅用于拿出、比较或讨论的衣
       let failure = 'PATCH_BUILD_FAILED';
       /** 提交序列化改动，或在主请求放行时记录没有可发送内容。 @param {Function|undefined} buildPatch 本轮准备好的组装函数。 @returns {string|undefined} 可替换的 JSON 请求体。 */
       const finish = buildPatch => {
-        if (turn.input !== input || !live(turn) || signal?.aborted || turn.ambiguousType && !sameSignal) return;
+        if (turn.input !== input || !live(turn) || signal?.aborted) return;
+        // 网络正文是当前调用私有的，提交前只需确认它所依赖的轮次证据没有被后台生成撤销。
+        if (turn.ambiguousType && !sameSignal && (!overlap || overlap !== turn.overlap)) return;
         const patch = buildPatch?.(match);
         debugMainChatMatch(turn, source, match, patch);
         if (!patch) {
